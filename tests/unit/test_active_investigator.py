@@ -11,6 +11,12 @@ from agent.hypothesis.models import HypothesisCategory, HypothesisStatus
 
 @pytest.fixture
 def cluster_env():
+    # process-global telemetry stores: start clean so other tests' deploys/logs don't leak in
+    from observability.logs.collector import global_log_collector
+    from observability.tracing.collector import global_trace_collector
+    global_deployment_store.reset()
+    global_log_collector.clear()
+    global_trace_collector.clear()
     c = InProcessCluster()
     metrics = MetricsCollector(c)
     tools = create_default_investigation_tools(c, metrics)

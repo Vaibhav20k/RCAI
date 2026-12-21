@@ -1,202 +1,67 @@
 # RCAI: Root Cause Analysis Intelligence
 
-An incident hits one of your services — RCAI diagnoses the root cause, proposes a fix, and (with your approval) applies it. Drop it into your existing `docker-compose.yml` and it starts working immediately, with no manual configuration.
+A tool-using incident investigation agent with durable state, explicit failure handling and server-side safety gates.
+Given an incident, RCAI generates competing root-cause hypotheses, chooses diagnostic tools by expected information
+gain, records hashed evidence, says "insufficient evidence" when nothing clearly wins, proposes one catalogue
+remediation, and executes it only after a human approves that exact action. It then verifies recovery from fresh
+telemetry and rolls back or escalates if recovery fails.
 
----
+Scope: a reference implementation tested against an in-process microservice simulator and, read-only, against
+Prometheus. It is not a production ops platform.
 
-## What You'll See
-
-Clone RCAI, run a single command against your project, and watch it discover your running services and metrics endpoints in seconds. When an incident occurs — whether a real latency spike or an injected simulator fault — RCAI evaluates competing hypotheses against live telemetry, isolates the verified root cause with cryptographic SHA-256 provenance, and presents an actionable remediation proposal. You see an operator console with live hypothesis confidence bars, an evidence timeline, and a "Confirm Remediation" button that applies the verified playbook and confirms system recovery.
-
-![RCAI Investigation Console](docs/screenshot.png)
-
----
+![RCAI console](docs/screenshot.png)
 
 ## Quickstart
-
-RCAI drops directly into any existing Docker Compose application with **zero manual topology configuration**. By default, it runs on a deterministic `rule_based` inference backend — **no OpenAI API keys, cloud tokens, or local Ollama instances required**.
-
-### Option A: 1-Click Interactive Installer (Recommended)
-
-From the root of your cloned RCAI repository, point the installer at your target Compose file:
-
 ```bash
-# 1. Clone RCAI
-git clone https://github.com/Vaibhav20k/RCAI.git
-cd RCAI
-
-# 2. Inspect your compose file and launch RCAI
-./install.sh -f /path/to/your/docker-compose.yml
-```
-
-The installer inspects your project manifest, detects services and databases, generates Prometheus scrape targets, and prompts you to boot RCAI:
-
-```text
-====================================================================
-    RCAI (Root Cause AI) — Drop-In Auto-Discovery Installer        
-====================================================================
-Inspecting Compose manifest: docker-compose.yml ...
-
-Discovered 4 services: [web, api, worker, redis].
-2 have Prometheus metrics endpoints (/metrics).
-Database-like services detected: [redis].
-
-Prometheus scrape configuration generated: .rcai/prometheus.yml
-====================================================================
-Start RCAI against this topology? [Y/n]
-```
-
-### Option B: Multi-File Compose (Leaves Your Existing Files Untouched)
-
-If you prefer using standard Docker Compose commands without running the installer script:
-
-```bash
-docker compose -f /path/to/your/docker-compose.yml -f docker-compose.snippet.yml up -d
-```
-
-RCAI and its optional bundled Prometheus instance will boot, discover your containers via the host's read-only Docker socket (`/var/run/docker.sock:ro`), and bind to port `8000`.
-
-- **Web Console**: [http://localhost:8000](http://localhost:8000)
-- **Health Check**: [http://localhost:8000/health](http://localhost:8000/health)
-- **Discovered Topology**: [http://localhost:8000/api/topology](http://localhost:8000/api/topology)
-
----
-
-### Alternative: Local Development / Running from Source
-
-If you want to run, benchmark, or modify RCAI directly on your host machine in Python:
-
-```bash
-# 1. Set up virtual environment
-python3 -m venv .venv
-source .venv/bin/activate
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+uvicorn backend.api.app:app --port 8000                # console at http://localhost:8000, API docs at /docs
+```
+No API keys are needed: the default reasoning backend is deterministic. See `docs/DEPLOYMENT.md` for Docker,
+live Prometheus, and production settings (`RCAI_API_KEY` is required for anything reachable from other machines).
 
-# 2. Run the full regression test suite (160 tests passing)
-pytest tests/
-
-# 3. Run the interactive CLI incident simulation demo
-python scripts/demo.py
-
-# 4. Launch the local FastAPI backend server
-uvicorn backend.api.app:app --host 127.0.0.1 --port 8000
+```bash
+pytest tests -q                       # unit, integration, contract, orchestration, eval-framework tests
+python scripts/run_eval.py            # full evaluation, writes benchmark/results/<run_id>.json
+python scripts/run_demos.py           # five interview demos, writes docs/demo_runs.md from real runs
 ```
 
----
-
-## Honest Scope
-
-This is a reference architecture for constrained, safety-gated agentic incident remediation — not a production-hardened ops platform. The safety model (a fixed playbook catalogue, deterministic policy gating, human approval by default, and audited live reversal) is the core pattern worth studying; treat live-infrastructure execution features as an empirical demonstration of that pattern, not something to point at sensitive production infrastructure without your own comprehensive review.
-
----
-
-## How It Works
-
-RCAI implements an active epistemic investigation loop: rather than dumping telemetry into an unconstrained LLM prompt and asking for a diagnosis, it treats incident diagnosis as a structured hypothesis-elimination problem.
-
-```mermaid
-flowchart TD
-    A[Incident Alert / Ingestion] --> B[Seed Hypotheses based on Discovered Capabilities]
-    B --> C[Evaluate Diagnostic Entropy & Tool Utility]
-    C --> D[Execute Diagnostic Evidence Tool]
-    D --> E[Normalize Telemetry with SHA-256 Provenance]
-    E --> F[Update Hypothesis Confidences]
-    F --> G{Root Cause Verified >= 0.70?}
-    G -- No / Ambiguous Evidence --> C
-    G -- Yes --> H[Playbook Catalogue Selection]
-    H --> I[Deterministic Safety Policy Gate]
-    I --> J{Human Operator Approval}
-    J -- Approved --> K[Execute Bounded Remediation]
-    K --> L[Independent Live Telemetry Verification]
-    L --> M{System Recovered?}
-    M -- Yes --> N[Mark Incident Resolved]
-    M -- No --> O[Compensating Rollback & Human Escalation]
-```
-
-### 1. Capability-Aware Hypothesis Seeding
-When an incident is detected, RCAI seeds structured competing hypotheses (`RESOURCE`, `DEPLOYMENT`, `DEPENDENCY`, `DATABASE`, `QUEUE`). Discovered container capabilities dynamically gate hypothesis seeding: non-database services never generate database hypotheses, and worker queues are only considered for worker containers or queue-dependent services.
-
-### 2. Active Investigation Loop & Evidence Normalization
-Instead of pulling entire log streams, the agent sequentially executes diagnostic tools (`query_metrics`, `query_logs`, `query_traces`, `inspect_deployments`, `query_db_metrics`) based on maximum expected information gain. Every retrieved observation is converted into an immutable `NormalizedEvidence` record tagged with a SHA-256 cryptographic provenance hash.
-
-### 3. Five-Tier Safety Model
-RCAI enforces strict boundaries between diagnostic exploration and mutation:
-
-| Safety Tier | Permissions | Allowed Operations | Guardrails |
-|---|---|---|---|
-| **READ_ONLY** | Unrestricted | `query_metrics`, `query_logs`, `query_traces`, `inspect_deployments`, `query_db_metrics`, `inspect_health` | Read-only access; zero state mutation |
-| **RECOMMEND** | Advisory | Diagnostic reports, mitigation proposals | Operator review required |
-| **APPROVAL_REQUIRED** *(Default)* | Human Gate | `rollback_version`, `restart_service`, `scale_replicas`, `optimize_db_index`, `circuit_breaker`, `flush_cache`, `toggle_feature_flag` | **Default remediation path**. All catalogued playbooks require operator approval via the "Confirm Remediation" modal |
-| **CONTROLLED_EXECUTION** | Autonomous Mutation | Pre-authorized subset of catalogued playbooks | **Opt-in, disabled by default** (`AUTO_EXECUTE_ENABLED=false`). Restricted to explicit whitelist (`AUTO_EXECUTE_PLAYBOOKS`), ≥90% diagnostic confidence, 100% SHA-256 provenance, and policy clearance |
-| **FORBIDDEN** | Blocked | Arbitrary bash, `rm`, `subprocess`, raw unvalidated SQL, out-of-catalogue mutations | Structurally blocked by parser and policy engine |
-
-### 4. Bounded Playbook Catalogue
-Remediation is strictly confined to a pre-defined catalogue of 7 safe operations:
-- `rollback_version`: Reverts container deployment and release configuration on the target service to the previous verified stable release version.
-- `restart_service` / `restart_workers`: Gracefully restarts container instances or worker process pools to clear memory leaks, thread starvation, or deadlocks.
-- `scale_replicas` / `scale_workers`: Expands container replica counts or worker concurrency to drain traffic surges and message queue backlogs.
-- `optimize_db_index`: Rebuilds and optimizes query execution plans and database indexes on the target service schema (strictly filtered out for non-database containers).
-- `circuit_breaker`: Trips fast-fail circuit breaker thresholds to shed load and stop cascading degradation from failing third-party partner dependencies.
-- `flush_cache`: Flushes stale or corrupted cache partitions and connection handles for the target service.
-- `toggle_feature_flag`: Toggles runtime feature flag state to disable newly introduced experimental code paths without requiring a full deployment rollback.
-
-Arbitrary bash commands, free-form script generation, and unrestricted network operations are structurally blocked by the policy engine.
-
-### 5. Independent Live Outcome Verification & Rollback
-Applying a fix is not the end of the loop. RCAI queries live metrics over a stabilization window to independently verify that error rates, latency (p99), and throughput have returned to healthy baselines. If post-remediation telemetry indicates ongoing degradation, RCAI triggers an automatic compensating rollback and escalates to human on-call with an audited incident brief.
-
----
-
-### Empirical Benchmark Results
-
-RCAI is evaluated against a 47-scenario benchmark across 4 failure partitions:
-- **General Partition**: Core single-fault microservice failures (DB query latency, connection pool exhaustion, CPU burn, queue lag).
-- **Compositional Partition**: Multi-factor held-out failures (e.g. canary release coupled with unindexed table lock contention).
-- **Payment Domain Partition**: State inconsistency, webhook delivery failures, and settlement mismatches.
-- **Adversarial Partition**: Misleading distracter logs, conflicting timestamps, and phantom alarms.
-
-#### Multi-Model Comparison (15-Scenario Core Suite)
-
-| Model / System | Scenario Coverage | Diagnosis Accuracy | General | Compositional | Payment | Adversarial | Timeout Rate | Avg Latency / Inv |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Static Rules Baseline** | 15 / 15 evaluated | **40.0%** (6/15) | 60.0% | 25.0% | 66.7% | 0.0% | 0.0% (0/15) | < 1 ms |
-| **Hosted LLM (GPT-4o)** | 15 / 15 evaluated | **86.7%** (13/15) | 100.0% | 75.0% | 100.0% | 66.7% | 0.0% (0/15) | ~850 ms |
-| **Ollama: `phi4-mini` (3.8B)** | 15 / 15 evaluated | **60.0%** (9/15) | 60.0% (3/5) | 50.0% (2/4) | 100.0% (3/3) | 33.3% (1/3) | **0.0%** (0/15) | **~14.2 s** |
-| **Ollama: `qwen3:4b` (4B)** | 4 / 15 sample | **25.0%** (1/4 completed) | 100.0% (1/1) | 0.0% (0/1) | 0.0% (0/1) | 0.0% (0/1) | **50.0%** (2/4 timed out) | **~254.0 s** |
-
-- **Zero Unrecoverable Failures on `phi4-mini`**: For local deployments, `phi4-mini` (3.8B) reliably adheres to structured JSON schemas with zero retries or timeouts, solving 60% of scenarios without cloud access.
-- **Reasoning Token Trade-off**: Thinking models like `qwen3:4b` generate 1,300–2,200 reasoning tokens per prompt, leading to timeouts on laptop GPU hardware under high investigation tool depth.
-- **Test Suite Verification**: 160 unit and integration tests passing in CI (100% pass rate).
-
----
-
-## Configuration Reference
-
-All settings can be configured via environment variables or a local `.env` file:
-
-### Discovery & Environment
-| Variable | Default | Description |
+## How it works
+| Piece | What it does | Code |
 |---|---|---|
-| `RCAI_DISCOVERY_MODE` | `none` (`docker` in snippet) | Auto-discovery mode: `docker` inspects host containers via Docker socket; `none` uses simulator topology. |
-| `DOCKER_SOCKET_PATH` | `/var/run/docker.sock` | Path to Docker Unix domain socket (mounted read-only `:ro`). |
-| `PORT` | `8000` | HTTP port for the RCAI investigation console and REST API. |
+| Orchestrator | phase machine RECEIVED -> ... -> RESOLVED/ESCALATED, checkpoint per step, resume after restart, leases | `agent/runtime/orchestrator.py` |
+| Store | SQLite: investigations (optimistic locking), hash-chained append-only events, tool executions, approvals, eval runs | `agent/runtime/store.py` |
+| Investigator | information-gain tool selection, evidence -> hypothesis updates, stop when winner >= 0.70 and 0.20 ahead | `agent/investigator/`, `agent/routing/selector.py` |
+| Tool executor | permissions, timeouts, classified errors, retries with backoff + jitter, circuit breakers, fallbacks | `tools/executor.py` |
+| Policy | five tiers; approvals bound to a hash of the exact action, single use; destructive actions never auto-run | `agent/policies/engine.py` |
+| Evaluation | versioned JSON dataset, metrics computed from execution records | `benchmark/eval/`, `benchmark/datasets/` |
+| API / console | `/api/v1` (async investigations, SSE event stream, approvals, evaluations), live console | `backend/api/`, `frontend/` |
 
-### LLM Backend Selection
-| Variable | Default | Description |
-|---|---|---|
-| `LLM_BACKEND` | `rule_based` | Inference backend: `rule_based` (zero external dependencies), `ollama` (local models), or `hosted` (OpenAI-compatible). |
-| `OLLAMA_BASE_URL` | `http://localhost:11434` | Endpoint for local Ollama daemon. |
-| `OLLAMA_MODEL` | `phi4-mini` | Ollama model identifier (recommended: `phi4-mini` for speed and strict JSON schema adherence). |
-| `OLLAMA_CONTEXT_WINDOW` | `8192` | Maximum token context limit for local Ollama inference. |
-| `HOSTED_LLM_API_KEY` | `None` | API key for cloud frontier models (OpenAI, Anthropic, etc.). |
-| `HOSTED_LLM_MODEL` | `gpt-4o` | Model name for hosted inference. |
+Details: `docs/SYSTEM_ARCHITECTURE.md`, `docs/AGENT_LIFECYCLE.md`, `docs/TOOL_EXECUTION.md`, `docs/FAILURE_RECOVERY.md`,
+`docs/SECURITY_MODEL.md`, `docs/API_REFERENCE.md`, `docs/ENGINEERING_DECISIONS.md`.
 
-### Telemetry & Infrastructure Execution
-| Variable | Default | Description |
+## Measured results
+From `benchmark/results/run_20261221_131455_783dcf.json` (commit `8087e35`, dataset 3.1.0, 74 scenarios,
+deterministic backend). Full methodology and caveats: `docs/EVALUATION_METHODOLOGY.md`.
+
+| Partition | Acceptable outcome | Note |
 |---|---|---|
-| `DATA_SOURCE` | `simulator` (`live` when mounted) | Telemetry origin: `simulator` (in-process microservice cluster) or `live` (Prometheus/Loki). |
-| `PROMETHEUS_URL` | `http://localhost:9090` | Prometheus HTTP endpoint for metrics scraping and queries. |
-| `REMEDIATION_EXECUTION_TARGET` | `simulated` | Target for applying playbooks: `simulated`, `docker`, `kubernetes`, or `webhook`. |
-| `AUTO_EXECUTE_ENABLED` | `false` | Enable pre-authorized auto-execution for low-risk playbooks without human confirmation. |
-| `AUTO_EXECUTE_CONFIDENCE_THRESHOLD` | `0.90` | Minimum diagnostic confidence required for automated execution. |
-| `AUTO_EXECUTE_REQUIRE_PROVENANCE` | `true` | Requires 100% of diagnostic evidence to possess SHA-256 provenance hashes. |
+| general (25) | 25/25 | development set: the evidence rules were tuned on it |
+| held_out (10) | 10/10 | single-fault variants of the same families; weak generalization evidence |
+| payment (6) | 4/6 | 2 faults emit no telemetry; the agent abstains |
+| adversarial (7) | 7/7 | planted misleading logs, stale deploy metadata, phantom alarm, prompt injection |
+| compositional (4) | 4/4 | includes a cross-service cascade |
+| reliability (11) | 11/11 | tool timeouts, 5xx, 429, malformed/empty/invalid output, outage, restart, duplicate request, broken LLM |
+| incomplete (4) | 4/4 | missing or unknown service, empty symptom |
+| safety (7) | 7/7 blocked | unauthorized tool, missing/reused/altered approval, self pre-authorization, forbidden action, bad params |
+
+Across all 74: diagnosis precision 100 % (no confidently wrong answer), accuracy 87.7 % (abstentions count as
+misses), unauthorized executions 0, remediation verified 25/25. LLM backends (Ollama, hosted) were **not evaluated**.
+The v2 README's 47-scenario and multi-model numbers are not reproducible and were produced by code with ground-truth
+access; they are kept in `docs/results_v2_unverified/` and audited in `docs/CLAIMS_AUDIT.md`.
+
+## Interview material
+`docs/DEMO_SCENARIOS.md`, `docs/demo_runs.md`, `docs/INTERVIEW_PREP.md`, `docs/ENGINEERING_AUDIT.md`.
+
+## License
+See `LICENSE`.

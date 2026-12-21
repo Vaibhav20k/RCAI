@@ -7,7 +7,7 @@ from benchmark.evaluators.evaluator import BenchmarkRunner
 from benchmark.evaluators.ablation import AblationExperimentRunner
 from benchmark.scenarios.registry import ALL_SCENARIOS
 
-def generate_all_research_artifacts(output_dir: str = "docs/results") -> Dict[str, str]:
+def generate_all_research_artifacts(output_dir: str = "docs/results_v2_unverified") -> Dict[str, str]:
     out_path = pathlib.Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
     cluster = InProcessCluster()

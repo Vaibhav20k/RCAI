@@ -1,3 +1,7 @@
+> **Correction (v3):** the "external" environment below is a hardcoded in-memory dictionary (`simulator/external/adapter.py`), not a running Online Boutique deployment.
+
+> **v2 document, kept for history.** Parts of it describe behaviour that the v2 code did not implement (see docs/CLAIMS_AUDIT.md). The current design is in docs/SYSTEM_ARCHITECTURE.md.
+
 # External Microservice Environment Validation Report
 ## RCAI v2 OpenTelemetry / Prometheus Ingestion & Verification
 

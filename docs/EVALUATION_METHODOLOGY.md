@@ -101,3 +101,10 @@ false positive rate 0 %, false negative rate 3.85 %, tool success 94.4 % (failur
 remediation success 25/25 on the general partition (approval given by the harness), mean scenario latency 3.2 s.
 `est_tokens_total = 3662` comes entirely from the broken-LLM test double in `rel_llm_invalid_output`; the deterministic
 backend uses no tokens. Ollama and hosted models were **not evaluated** (no provider configured on this machine).
+
+### Run `run_20261221_131455_783dcf` (after the double-counting fix)
+Dataset 3.1.0 (74 scenarios; adds `adv_misleading_logs_plus_recent_deploy`, written after demo 4 exposed the bug).
+Acceptable 72/74 (97.3 %), diagnosis accuracy 87.7 %, precision 100 %, misdiagnosis 0 %, unauthorized invocations 0 %,
+remediation success 25/25. Partition results are unchanged from the first run except adversarial 7/7 acceptable
+(new scenario diagnosed correctly as database). The same two payment scenarios fail for the same reason.
+Because the fix was made after seeing a failure, the new adversarial scenario is a regression test, not an unseen test.

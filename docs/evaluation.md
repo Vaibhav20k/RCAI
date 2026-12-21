@@ -1,3 +1,5 @@
+> **v2 document, kept for history.** Parts of it describe behaviour that the v2 code did not implement (see docs/CLAIMS_AUDIT.md). The current design is in docs/SYSTEM_ARCHITECTURE.md.
+
 # RCAI v2 Scientific Evaluation and Frozen Benchmark Suite
 
 ### 1. Scenario Taxonomy & Frozen Inventory Breakdown (47 Total Scenarios)
