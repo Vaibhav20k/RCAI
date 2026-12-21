@@ -117,6 +117,12 @@ class BaseService:
             buckets=(0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
             registry=self.registry
         )
+        self.cpu_seconds_total = Counter(
+            "service_cpu_seconds",
+            "CPU time spent in request handling (thread CPU time)",
+            ["service"],
+            registry=self.registry
+        )
         self.active_faults_gauge = Gauge(
             "active_faults_count",
             "Count of currently active injected faults",
@@ -127,6 +133,22 @@ class BaseService:
         self.app = FastAPI(title=f"RCAI - {service_name}", version=version)
         self._register_middleware()
         self._register_core_routes()
+
+    SLOW_QUERY_LOG_S = 0.05  # like Postgres log_min_duration_statement = 50ms
+
+    def observe_db_query(self, operation: str, seconds: float) -> None:
+        self.db_query_duration_seconds.labels(service=self.service_name, operation=operation).observe(seconds)
+        if seconds >= self.SLOW_QUERY_LOG_S:
+            global_log_collector.record_log(LogEntry(
+                service=self.service_name, level="WARN", event="slow_query",
+                message=f"slow query: {operation} statement duration {seconds * 1000:.1f} ms exceeds 50 ms (database)",
+                version=self.version))
+
+    def reset_metrics(self) -> None:
+        from prometheus_client.metrics import MetricWrapperBase
+        for v in vars(self).values():
+            if isinstance(v, MetricWrapperBase):
+                v.clear()  # drops every labelset, i.e. counters start from zero again
 
     def _register_middleware(self) -> None:
         @self.app.middleware("http")
@@ -141,7 +163,10 @@ class BaseService:
             request.state.trace_id = trace_id
 
             # Apply injected pre-request faults
-            fault_error_status = self.fault_injector.apply_pre_request_faults()
+            cpu0 = time.thread_time()
+            exempt = request.url.path in ("/metrics", "/api/v1/queue/status") or request.url.path.startswith("/admin")
+            fault_error_status = None if exempt else self.fault_injector.apply_pre_request_faults()
+            self.cpu_seconds_total.labels(service=self.service_name).inc(max(0.0, time.thread_time() - cpu0))
             if fault_error_status is not None:
                 duration_perf = time.perf_counter() - start_perf
                 duration_ms = duration_perf * 1000.0
@@ -168,7 +193,7 @@ class BaseService:
                     end_time=end_wall,
                     duration_ms=duration_ms,
                     status_code=fault_error_status,
-                    error_message=f"InjectedFaultError status={fault_error_status}"
+                    error_message=self.fault_injector.error_signature(self.version)
                 )
                 global_trace_collector.record_span(span)
                 
@@ -176,8 +201,8 @@ class BaseService:
                     timestamp=start_wall,
                     service=self.service_name,
                     level="ERROR",
-                    event="injected_fault_triggered",
-                    message=f"Request failed with injected status {fault_error_status}",
+                    event="request_failed",
+                    message=self.fault_injector.error_signature(self.version),
                     request_id=req_id,
                     trace_id=trace_id,
                     version=self.version
@@ -187,7 +212,7 @@ class BaseService:
                 resp = JSONResponse(
                     status_code=fault_error_status,
                     content={
-                        "error": "InjectedFaultError",
+                        "error": "Internal Server Error" if fault_error_status >= 500 else "Request Failed",
                         "service": self.service_name,
                         "status_code": fault_error_status,
                         "request_id": req_id

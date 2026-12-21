@@ -1,9 +1,13 @@
 # Fixed, Versioned Deterministic Remediation Playbook Catalogue
+import re
 from typing import Dict, Any, List, Optional, Tuple
 from agent.playbooks.models import PlaybookDefinition
 from agent.policies.models import RemediationActionType, RemediationRiskLevel
 from agent.hypothesis.models import HypothesisCategory
 from discovery.registry import get_current_topology_services, is_service_db_related
+
+PARAM_BOUNDS = {"replicas": (1, 20), "workers": (1, 64), "trip_threshold": (1, 100), "concurrency": (1, 64)}
+
 
 class PlaybookCatalogue:
 
@@ -208,6 +212,16 @@ class PlaybookCatalogue:
             if param not in params:
                 return False, f"Playbook '{action}' missing required parameter: '{param}'"
 
+        # Bounds: an LLM- or caller-supplied number must stay inside what an operator would sanction
+        for name, value in params.items():
+            if name in PARAM_BOUNDS:
+                lo, hi = PARAM_BOUNDS[name]
+                if not isinstance(value, (int, float)) or isinstance(value, bool) or not lo <= value <= hi:
+                    return False, f"Parameter '{name}'={value!r} outside allowed range [{lo}, {hi}]"
+            elif name == "target_version" and not re.fullmatch(r"[0-9A-Za-z.\-]{1,32}", str(value)):
+                return False, f"Parameter 'target_version'={value!r} is not a valid version string"
+            elif name == "flag_name" and not re.fullmatch(r"[A-Za-z0-9_.\-]{1,64}", str(value)):
+                return False, f"Parameter 'flag_name'={value!r} is not a valid flag name"
         return True, None
 
     def get_catalogue_prompt_description(self, target_service: Optional[str] = None) -> str:

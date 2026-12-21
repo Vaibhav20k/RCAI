@@ -4,7 +4,7 @@ import json
 import pytest
 from unittest.mock import patch, MagicMock
 from starlette.testclient import TestClient
-from backend.api.app import app, incidents_db, investigations_db, reports_db
+from backend.api.app import app, incidents_db, _latest_investigation
 from backend.ingestion.models import AlertmanagerAlert, AlertmanagerPayload, AlertIngestionResult
 from backend.ingestion.normalizer import AlertNormalizer
 from backend.escalation.models import EscalationBrief
@@ -21,13 +21,9 @@ def clean_runtime():
     reset_active_topology()
     reset_settings()
     incidents_db.clear()
-    investigations_db.clear()
-    reports_db.clear()
     global_escalation_dispatcher.active_escalations.clear()
     yield
     incidents_db.clear()
-    investigations_db.clear()
-    reports_db.clear()
     global_escalation_dispatcher.active_escalations.clear()
     reset_settings()
     reset_active_topology()
@@ -111,8 +107,8 @@ def test_alertmanager_webhook_ingestion_and_auto_investigation():
 
     created_id = data["incidents_created"][0]
     assert created_id in incidents_db
-    assert created_id in investigations_db
-    assert created_id in reports_db
+    rec = _latest_investigation(created_id)  # v3: investigations live in the durable store
+    assert rec is not None and rec.report is not None
 
 def test_alertmanager_webhook_deduplication():
     client = TestClient(app)

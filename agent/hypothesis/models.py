@@ -76,6 +76,7 @@ class Hypothesis(BaseModel):
 class HypothesisSet(BaseModel):
     incident_id: str
     hypotheses: List[Hypothesis] = Field(default_factory=list)
+    source: str = "deterministic"  # or "llm:<model>" / "deterministic_fallback(<why>)"
 
     def add_hypothesis(self, hypothesis: Hypothesis) -> None:
         # Prevent duplicates for the same service + category

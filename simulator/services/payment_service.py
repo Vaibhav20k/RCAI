@@ -36,10 +36,7 @@ class PaymentService(BaseService):
             db_delay = 0.01 + self.fault_injector.get_db_delay_seconds()
             t0 = time.perf_counter()
             time.sleep(db_delay)
-            self.db_query_duration_seconds.labels(
-                service=self.service_name,
-                operation="insert_payment_record"
-            ).observe(time.perf_counter() - t0)
+            self.observe_db_query("insert_payment_record", time.perf_counter() - t0)
 
             # Call downstream dependency (Bank API)
             t_dep = time.perf_counter()

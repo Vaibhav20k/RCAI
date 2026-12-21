@@ -116,14 +116,18 @@ class PrometheusLiveClient:
             "error_requests": f'sum(http_requests_total{{service="{service_name}",status=~"5.."}})',
             "error_rate": f'sum(rate(http_requests_total{{service="{service_name}",status=~"5.."}}[5m])) / sum(rate(http_requests_total{{service="{service_name}"}}[5m]))',
             "p95_latency_ms": f'histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{{service="{service_name}"}}[5m])) by (le)) * 1000',
-            "cpu_burn_ms": f'sum(cpu_burn_ms{{service="{service_name}"}})',
-            "cpu_utilization": f'avg(cpu_utilization{{service="{service_name}"}})',
-            "active_faults_count": f'sum(active_faults_count{{service="{service_name}"}})'
+            # CPU ms spent per request, from the standard client-library process counter
+            "cpu_ms_per_request": f'sum(rate(process_cpu_seconds_total{{service="{service_name}"}}[5m])) / sum(rate(http_requests_total{{service="{service_name}"}}[5m])) * 1000',
+            "db_query_mean_ms": f'sum(rate(db_query_duration_seconds_sum{{service="{service_name}"}}[5m])) / sum(rate(db_query_duration_seconds_count{{service="{service_name}"}}[5m])) * 1000',
+            "db_query_count": f'sum(db_query_duration_seconds_count{{service="{service_name}"}})',
         }
-        
+
         results: Dict[str, float] = {}
+        errors = []
         for key, promql in metrics_to_query.items():
             res = self.query_instant(promql)
+            if res.get("status") == "error":
+                errors.append(res.get("error", "unknown"))
             if res.get("status") == "success":
                 data_result = res.get("data", {}).get("result", [])
                 if data_result and len(data_result) > 0:
@@ -134,5 +138,9 @@ class PrometheusLiveClient:
                             if not (val != val): # NaN check
                                 results[key] = round(val, 4)
                         except (ValueError, TypeError):
-                            pass
+                            pass  # non-numeric sample: leave the metric absent rather than invent a value
+        if errors and len(errors) == len(metrics_to_query):
+            # every query failed: the source is down, which is different from "no data"
+            from tools.executor import ErrorClass, ToolError
+            raise ToolError(ErrorClass.SOURCE_UNAVAILABLE, f"Prometheus unavailable: {errors[0]}")
         return results

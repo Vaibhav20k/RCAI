@@ -79,7 +79,7 @@ class Settings(BaseModel):
             p.strip()
             for p in os.getenv(
                 "AUTO_EXECUTE_PLAYBOOKS",
-                "optimize_db_index,restart_service,restart_workers,flush_cache"
+                "optimize_db_index,restart_service,restart_workers"
             ).split(",")
             if p.strip()
         ]
@@ -93,7 +93,7 @@ class Settings(BaseModel):
             o.strip()
             for o in os.getenv(
                 "ALLOWED_ORIGINS",
-                "https://rcai-console.vercel.app,http://localhost:3000,http://127.0.0.1:8000"
+                "http://localhost:8000,http://127.0.0.1:8000"
             ).split(",")
             if o.strip()
         ]
@@ -103,6 +103,20 @@ class Settings(BaseModel):
     RCAI_DISCOVERY_MODE: str = Field(default_factory=lambda: os.getenv("RCAI_DISCOVERY_MODE", "none").lower())
     DOCKER_SOCKET_PATH: str = Field(default_factory=lambda: os.getenv("DOCKER_SOCKET_PATH", "/var/run/docker.sock"))
     RCAI_COMPOSE_FILE: Optional[str] = Field(default_factory=lambda: os.getenv("RCAI_COMPOSE_FILE"))
+
+    # Durable state + access control
+    RCAI_DB_PATH: str = Field(default_factory=lambda: os.getenv("RCAI_DB_PATH", "data/rcai.db"))
+    # Unset = mutating endpoints only accept loopback clients (local dev). Set it for any exposed deployment.
+    RCAI_API_KEY: Optional[str] = Field(default_factory=lambda: os.getenv("RCAI_API_KEY") or None)
+    # Fernet key for stored integration credentials (Phase 2); required before secrets can be saved
+    RCAI_SECRET_KEY: Optional[str] = Field(default_factory=lambda: os.getenv("RCAI_SECRET_KEY") or None)
+    RCAI_RESUME_ON_STARTUP: bool = Field(default_factory=lambda: os.getenv("RCAI_RESUME_ON_STARTUP", "true").lower() == "true")
+    LOG_FORMAT: str = Field(default_factory=lambda: os.getenv("LOG_FORMAT", "json").lower())
+    TOOL_MAX_ATTEMPTS: int = Field(default_factory=lambda: int(os.getenv("TOOL_MAX_ATTEMPTS", "3")))
+    TOOL_RETRY_BASE_DELAY_S: float = Field(default_factory=lambda: float(os.getenv("TOOL_RETRY_BASE_DELAY_S", "0.2")))
+    CIRCUIT_BREAKER_THRESHOLD: int = Field(default_factory=lambda: int(os.getenv("CIRCUIT_BREAKER_THRESHOLD", "3")))
+    CIRCUIT_BREAKER_COOLDOWN_S: float = Field(default_factory=lambda: float(os.getenv("CIRCUIT_BREAKER_COOLDOWN_S", "30")))
+    DECISION_MARGIN: float = Field(default_factory=lambda: float(os.getenv("DECISION_MARGIN", "0.20")))
 
     def is_live_mode(self) -> bool:
         return self.DATA_SOURCE == "live"

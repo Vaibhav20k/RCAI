@@ -41,29 +41,19 @@ class LivePrometheusAdapter:
     def __init__(self, client: Optional[PrometheusLiveClient] = None):
         self.client = client or PrometheusLiveClient()
 
+    is_live_telemetry = True
+
     def calculate_service_health_stats(self, service: str) -> Dict[str, Any]:
-        metrics = self.client.query_service_metrics(service)
-        
-        # If Prometheus returns no metrics or is unreachable, compute safe fallback defaults
-        total_requests = metrics.get("total_requests", 0.0)
-        error_rate = metrics.get("error_rate", 0.0)
-        p95_ms = metrics.get("p95_latency_ms", 15.0)
-        active_faults = metrics.get("active_faults_count", 0.0)
-        cpu_burn = metrics.get("cpu_burn_ms", 0.0)
-
-        # In case error_rate was not computed by rate but total errors exist
-        if error_rate == 0.0 and total_requests > 0 and "error_requests" in metrics:
-            error_rate = round(metrics["error_requests"] / total_requests, 4)
-
-        return {
-            "service": service,
-            "total_requests": total_requests,
-            "error_rate": error_rate,
-            "p95_latency_ms": p95_ms,
-            "active_faults": active_faults,
-            "cpu_burn_ms": cpu_burn,
-            "is_live_telemetry": True
-        }
+        """Only metrics Prometheus actually returned; a missing metric stays missing (no invented defaults)."""
+        m = self.client.query_service_metrics(service)
+        out: Dict[str, Any] = {"service": service, "is_live_telemetry": True}
+        for k in ("total_requests", "error_requests", "error_rate", "p95_latency_ms", "cpu_ms_per_request",
+                  "db_query_mean_ms", "db_query_count"):
+            if k in m:
+                out[k] = m[k]
+        if "error_rate" not in out and m.get("total_requests") and "error_requests" in m:
+            out["error_rate"] = round(m["error_requests"] / m["total_requests"], 4)
+        return out
 
     def query_service_metrics(self, service: str) -> Dict[str, Any]:
         metrics = self.client.query_service_metrics(service)
@@ -83,33 +73,8 @@ class LivePrometheusAdapter:
 
     def scrape_service_evidence(self, service: str) -> List[NormalizedEvidence]:
         stats = self.calculate_service_health_stats(service)
-        evidence_list: List[NormalizedEvidence] = []
-        
-        evidence_list.append(
-            LiveTelemetryNormalizer.normalize_prometheus_metric(
-                service=service,
-                metric_name="error_rate",
-                metric_value=stats["error_rate"],
-                unit="ratio",
-                query=f"prometheus.query(service={service},metric=error_rate)"
-            )
-        )
-        evidence_list.append(
-            LiveTelemetryNormalizer.normalize_prometheus_metric(
-                service=service,
-                metric_name="total_requests",
-                metric_value=stats["total_requests"],
-                unit="count",
-                query=f"prometheus.query(service={service},metric=total_requests)"
-            )
-        )
-        evidence_list.append(
-            LiveTelemetryNormalizer.normalize_prometheus_metric(
-                service=service,
-                metric_name="cpu_burn_ms",
-                metric_value=stats["cpu_burn_ms"],
-                unit="ms",
-                query=f"prometheus.query(service={service},metric=cpu_burn_ms)"
-            )
-        )
-        return evidence_list
+        units = {"error_rate": "ratio", "total_requests": "count", "p95_latency_ms": "ms", "cpu_ms_per_request": "ms"}
+        return [LiveTelemetryNormalizer.normalize_prometheus_metric(
+                    service=service, metric_name=k, metric_value=stats[k], unit=u,
+                    query=f"prometheus.query(service={service},metric={k})")
+                for k, u in units.items() if k in stats]

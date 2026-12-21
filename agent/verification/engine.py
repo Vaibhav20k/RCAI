@@ -15,9 +15,11 @@ class RootCauseVerifier:
         self,
         min_confidence_for_certainty: float = 0.65,
         playbook_selector: Optional[PlaybookSelector] = None,
-        llm_backend: Optional[BaseLLMBackend] = None
+        llm_backend: Optional[BaseLLMBackend] = None,
+        decision_margin: float = 0.0
     ):
         self.min_confidence_for_certainty = min_confidence_for_certainty
+        self.decision_margin = decision_margin
         self.playbook_selector = playbook_selector or global_playbook_selector
         self.llm_backend = llm_backend
 
@@ -40,13 +42,31 @@ class RootCauseVerifier:
                 is_unknown=True
             )
 
-        # 2. Verify evidence provenance integrity
+        # 1b. Ambiguity: a close runner-up means the evidence does not discriminate; refuse to pick one
+        if self.decision_margin > 0:
+            rivals = [h for h in state.hypothesis_set.get_active_hypotheses()
+                      if h.hypothesis_id != top_h.hypothesis_id and top_h.confidence - h.confidence < self.decision_margin]
+            if rivals:
+                return RootCauseDecision(
+                    decision_id=decision_id,
+                    incident_id=state.incident.incident_id,
+                    root_cause_service="UNKNOWN",
+                    root_cause_category=HypothesisCategory.UNKNOWN,
+                    description="AMBIGUOUS_EVIDENCE: competing hypotheses are too close to call: "
+                                + ", ".join(f"{h.category.value}@{h.target_service}={h.confidence:.2f}" for h in [top_h, *rivals]),
+                    confidence=round(top_h.confidence, 3),
+                    unresolved_questions=[f"Need evidence that discriminates {top_h.category.value} from "
+                                          + ", ".join(h.category.value for h in rivals)],
+                    is_unknown=True
+                )
+
+        # 2. Verify evidence provenance integrity (recompute the hash; a non-empty field proves nothing)
         audit_trail: List[Dict[str, Any]] = []
         valid_supporting: List[str] = []
         
         for ev_id in top_h.supporting_evidence:
             ev = state.evidence_store.get(ev_id)
-            if ev and ev.provenance and ev.provenance.hash_signature:
+            if ev and ev.provenance and ev.verify_integrity():
                 valid_supporting.append(ev_id)
                 audit_trail.append({
                     "evidence_id": ev_id,

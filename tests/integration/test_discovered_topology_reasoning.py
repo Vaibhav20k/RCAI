@@ -212,40 +212,24 @@ def test_end_to_end_reasoning_loop_on_discovered_topology(custom_discovered_topo
         name: str = "query_metrics"
         description: str = "Query CPU and memory metrics"
         def execute(self, **kwargs) -> ToolResult:
-            ev = NormalizedEvidence(
-                evidence_id="ev_storefront_cpu",
-                incident_id="inc_sf_1",
-                source=EvidenceSource.METRICS,
-                evidence_type=EvidenceType.METRIC_SERIES,
-                summary="storefront-api CPU utilization at 98% under traffic spike",
-                data={"metric": "cpu_utilization", "value": 0.98, "service": "storefront-api"},
-                provenance=EvidenceProvenance(
-                    collector="prometheus_probe",
-                    query="container_cpu_utilization",
-                    hash_signature="hash_sf_cpu_123"
-                ),
-                reliability=0.95
-            )
-            return ToolResult(tool_name="query_metrics", status=ToolExecutionStatus.SUCCESS, evidence=[ev])
+            # v3 evidence contract: numeric telemetry + a real canonical hash (fake hashes are now rejected)
+            ev = NormalizedEvidence.create(EvidenceSource.METRICS, EvidenceType.METRIC_SERIES,
+                                           "storefront-api CPU 95 ms per request", {"metric": "cpu_ms_per_request", "value": 95.0,
+                                           "service": "storefront-api"}, "container_cpu", "prometheus_probe", reliability=0.95)
+            ev2 = NormalizedEvidence.create(EvidenceSource.METRICS, EvidenceType.METRIC_SERIES,
+                                            "storefront-api p95 900 ms", {"metric": "p95_latency_ms", "value": 900.0,
+                                            "service": "storefront-api"}, "http_p95", "prometheus_probe", reliability=0.95)
+            return ToolResult(tool_name="query_metrics", status=ToolExecutionStatus.SUCCESS, evidence=[ev, ev2])
 
     class MockStorefrontDeployTool(BaseTool):
         name: str = "inspect_deployment_history"
         description: str = "Inspect deployment logs"
         def execute(self, **kwargs) -> ToolResult:
-            ev = NormalizedEvidence(
-                evidence_id="ev_storefront_dep",
-                incident_id="inc_sf_1",
-                source=EvidenceSource.LOGS,
-                evidence_type=EvidenceType.DEPLOYMENT_EVENT,
-                summary="storefront-api stable version 1.0.0 deployed 14 days ago",
-                data={"version": "1.0.0", "change_description": "Initial base release"},
-                provenance=EvidenceProvenance(
-                    collector="git_log",
-                    query="git_rev",
-                    hash_signature="hash_sf_dep_456"
-                ),
-                reliability=0.90
-            )
+            import time as _t
+            ev = NormalizedEvidence.create(EvidenceSource.DEPLOYMENTS, EvidenceType.DEPLOYMENT_EVENT,
+                                           "storefront-api stable version 1.0.0 deployed 14 days ago",
+                                           {"version": "1.0.0", "deployed_at": _t.time() - 14 * 86400, "status": "HEALTHY"},
+                                           "git_rev", "git_log", reliability=0.90)
             return ToolResult(tool_name="inspect_deployment_history", status=ToolExecutionStatus.SUCCESS, evidence=[ev])
 
 

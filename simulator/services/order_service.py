@@ -38,10 +38,7 @@ class OrderService(BaseService):
             t0 = time.perf_counter()
             db_delay = 0.008 + self.fault_injector.get_db_delay_seconds()
             time.sleep(db_delay)
-            self.db_query_duration_seconds.labels(
-                service=self.service_name,
-                operation="create_order"
-            ).observe(time.perf_counter() - t0)
+            self.observe_db_query("create_order", time.perf_counter() - t0)
 
             # Call Payment Service
             t_pay = time.perf_counter()
@@ -92,10 +89,7 @@ class OrderService(BaseService):
             t0 = time.perf_counter()
             db_delay = 0.005 + self.fault_injector.get_db_delay_seconds()
             time.sleep(db_delay)
-            self.db_query_duration_seconds.labels(
-                service=self.service_name,
-                operation="get_order_by_id"
-            ).observe(time.perf_counter() - t0)
+            self.observe_db_query("get_order_by_id", time.perf_counter() - t0)
             
             if order_id not in self._orders_db:
                 return {"error": "NotFound", "order_id": order_id}

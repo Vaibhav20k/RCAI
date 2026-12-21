@@ -15,6 +15,16 @@ class EvidenceSelector:
         self.memory_store = memory_store or global_memory_store
         self.use_memory = use_memory
 
+    @staticmethod
+    def args_for(tool_name: str, target_service: str) -> Dict[str, Any]:
+        if tool_name == "inspect_dependency_health":
+            return {}
+        if tool_name == "query_logs":
+            return {"service": target_service, "limit": 300}
+        if tool_name == "query_traces":
+            return {"service": target_service}
+        return {"service": target_service}
+
     def select_next_action(
         self,
         hypothesis_set: HypothesisSet,
@@ -45,31 +55,30 @@ class EvidenceSelector:
                     reason = f"Prior Experience Guidance: Historical incident on {target_service} matched symptom keywords; prioritized {tool_name} from successful prior resolution path"
                     return (tool_name, args, reason, tool_obj.cost_estimate)
 
-        # 2. Dynamic Hypothesis Uncertainty Utility Ranking
+        # 2. Information-gain ranking: a tool is worth what it can tell us about the hypotheses we are
+        #    still unsure about (uncertainty peaks at 0.5), divided by what it costs to run.
+        from agent.investigator.evidence_rules import TOOL_INFORMS
         active_hypotheses = hypothesis_set.get_active_hypotheses()
         if not active_hypotheses:
             return None
-
-        # Sort by proximity to 0.5 (maximum diagnostic entropy/uncertainty)
-        sorted_hypo = sorted(active_hypotheses, key=lambda h: abs(h.confidence - 0.5), reverse=False)
-
-        action_map = {
-            HypothesisCategory.DATABASE: ("query_db_metrics", {"service": target_service}),
-            HypothesisCategory.DEPLOYMENT: ("inspect_deployment_history", {"service": target_service}),
-            HypothesisCategory.DEPENDENCY: ("inspect_dependency_health", {}),
-            HypothesisCategory.RESOURCE: ("query_metrics", {"service": target_service}),
-            HypothesisCategory.QUEUE: ("inspect_service_health", {"service": target_service}),
-        }
-
-        for h in sorted_hypo:
-            candidate = action_map.get(h.category)
-            if candidate:
-                tool_name, args = candidate
-                action_key = (tool_name, str(args.get("service", "")))
-                tool_obj = self.tool_registry.get_tool(tool_name)
-                if action_key not in executed_actions and tool_obj:
-                    reason = f"Maximum Diagnostic Utility: Expected information gain highest for disambiguating {h.category.value} hypothesis on {target_service} (current confidence: {h.confidence*100:.1f}%)"
-                    return (tool_name, args, reason, tool_obj.cost_estimate)
+        executed_tools = {t for t, _ in executed_actions}
+        best = None
+        for tool_name, cats in TOOL_INFORMS.items():
+            tool_obj = self.tool_registry.get_tool(tool_name)
+            if tool_obj is None or tool_name in executed_tools:
+                continue
+            informed = [h for h in active_hypotheses if h.category in cats]
+            if not informed:
+                continue
+            gain = sum(1.0 - abs(h.confidence - 0.5) * 2 for h in informed)
+            score = gain / max(tool_obj.cost_estimate, 0.1)
+            if best is None or score > best[0]:
+                best = (score, tool_name, informed, tool_obj)
+        if best is not None:
+            score, tool_name, informed, tool_obj = best
+            cats = ", ".join(f"{h.category.value}={h.confidence:.2f}" for h in informed)
+            reason = f"Information gain {score:.2f}: informs {cats} at cost {tool_obj.cost_estimate}"
+            return (tool_name, self.args_for(tool_name, target_service), reason, tool_obj.cost_estimate)
 
         # 3. Fallback General Diagnostics
         fallbacks = [

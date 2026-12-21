@@ -324,7 +324,8 @@ def test_policy_engine_strictly_gates_llm_selected_proposals():
     )
     res4 = policy_engine.evaluate_proposal(p_valid)
     assert res4.is_allowed is True
-    assert res4.policy_code == "ALLOWED"
+    assert res4.policy_code == "REQUIRES_HUMAN_APPROVAL"  # v3: valid proposals still need a verified approval
+    assert PolicyEngine(approval_checker=lambda p: True).evaluate_proposal(p_valid).policy_code == "ALLOWED_APPROVED"
 
     # 5. Idempotency prevents duplicate action
     policy_engine.record_execution(p_valid)
@@ -334,7 +335,7 @@ def test_policy_engine_strictly_gates_llm_selected_proposals():
 
 def test_executor_runs_all_catalogue_playbook_types():
     cluster = InProcessCluster()
-    policy_engine = PolicyEngine()
+    policy_engine = PolicyEngine(approval_checker=lambda p: True)  # models an approval already verified by the approval store
     executor = BoundedRemediationExecutor(cluster, policy_engine)
 
     playbooks_to_test = [

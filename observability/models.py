@@ -41,6 +41,19 @@ class NormalizedEvidence(BaseModel):
     derived: bool = False
     reliability: float = Field(default=1.0, ge=0.0, le=1.0, description="Data source reliability score [0.0, 1.0]")
 
+    def content_hash(self) -> str:
+        """SHA-256 over a canonical serialization of what was observed and how.
+        Proves the record is unchanged since collection; says nothing about whether the source told the truth."""
+        from agent.runtime.canonical import canonical_hash
+        return canonical_hash({
+            "source": self.source.value, "evidence_type": self.evidence_type.value, "timestamp": self.timestamp,
+            "data": self.data, "summary": self.summary, "collector": self.provenance.collector,
+            "query": self.provenance.query, "derived": self.derived, "reliability": self.reliability,
+        })
+
+    def verify_integrity(self) -> bool:
+        return self.provenance.hash_signature == self.content_hash()
+
     @classmethod
     def create(
         cls,
@@ -56,23 +69,16 @@ class NormalizedEvidence(BaseModel):
         timestamp: Optional[float] = None
     ) -> "NormalizedEvidence":
         ts = timestamp or time.time()
-        raw_signature = f"{source}:{evidence_type}:{query}:{ts}:{str(data)}"
-        hash_sig = hashlib.sha256(raw_signature.encode("utf-8")).hexdigest()[:16]
-        
-        prov = EvidenceProvenance(
-            collector=collector,
-            query=query,
-            hash_signature=hash_sig,
-            recorded_at=time.time()
-        )
-        return cls(
+        ev = cls(
             source=source,
             evidence_type=evidence_type,
             timestamp=ts,
             incident_window=incident_window or {"start_ts": ts - 300, "end_ts": ts},
             data=data,
             summary=summary,
-            provenance=prov,
+            provenance=EvidenceProvenance(collector=collector, query=query, hash_signature="", recorded_at=time.time()),
             derived=derived,
             reliability=reliability
         )
+        ev.provenance.hash_signature = ev.content_hash()
+        return ev

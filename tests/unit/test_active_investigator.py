@@ -38,11 +38,16 @@ def test_active_investigation_loop_payment_bad_deployment(cluster_env):
         )
     )
 
+    # v3: the agent only concludes from observed telemetry, so the test must produce some traffic
+    import time as _t
+    from simulator.traffic.generator import TrafficGenerator
+    TrafficGenerator(client=cluster.gateway_client, seed=7).generate_batch(count=20)
+    now = _t.time()
     incident = AgentIncidentView(
         incident_id="inc_active_test_01",
-        scenario_id="scenario_bad_deploy_payment",
-        started_at=1000.0,
-        detected_at=1060.0,
+        scenario_id="opaque",
+        started_at=now - 60,
+        detected_at=now,
         severity=IncidentSeverity.CRITICAL,
         service="payment-service",
         symptom="Payment service error rate 100%",

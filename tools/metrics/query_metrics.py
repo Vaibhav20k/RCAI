@@ -103,69 +103,26 @@ class QueryMetricsTool(BaseTool):
                     duration_ms=duration_ms
                 )
 
-            # Check for resource saturation anomalies
-            has_res_fault = False
+            # Only observed telemetry becomes evidence; the tool never reads simulator fault state.
             is_live = getattr(self._collector, "is_live_telemetry", False) or isinstance(self._collector, LivePrometheusAdapter)
-            
-            if not is_live and hasattr(self._collector, "cluster") and self._collector.cluster:
-                svc_map = self._collector.cluster.get_service_map()
-                svc = svc_map.get(service)
-                if svc:
-                    faults = svc.fault_injector.get_active_faults()
-                    has_res_fault = any(f.fault_type.value == "resource_saturation" for f in faults)
-            elif is_live:
-                has_res_fault = stats.get("cpu_burn_ms", 0.0) > 0.0 or stats.get("active_faults", 0.0) > 0.0
-
-            if is_live:
-                ev1 = LiveTelemetryNormalizer.normalize_prometheus_metric(
-                    service=service,
-                    metric_name="error_rate",
-                    metric_value=stats.get("error_rate", 0.0),
-                    unit="ratio",
-                    query=f"query_metrics(service={service})"
-                )
-                ev2 = LiveTelemetryNormalizer.normalize_prometheus_metric(
-                    service=service,
-                    metric_name="total_requests",
-                    metric_value=stats.get("total_requests", 0.0),
-                    unit="count",
-                    query=f"query_metrics(service={service})"
-                )
-                ev3 = LiveTelemetryNormalizer.normalize_prometheus_metric(
-                    service=service,
-                    metric_name="cpu_burn_ms",
-                    metric_value=stats.get("cpu_burn_ms", 80.0 if has_res_fault else 0.0),
-                    unit="ms",
-                    query=f"query_metrics(service={service})"
-                )
-            else:
-                ev1 = TelemetryNormalizer.normalize_metric_summary(
-                    service_name=service,
-                    metric_name="error_rate",
-                    metric_value=stats["error_rate"],
-                    unit="ratio",
-                    query=f"query_metrics(service={service})"
-                )
-                ev2 = TelemetryNormalizer.normalize_metric_summary(
-                    service_name=service,
-                    metric_name="total_requests",
-                    metric_value=stats["total_requests"],
-                    unit="count",
-                    query=f"query_metrics(service={service})"
-                )
-                ev3 = TelemetryNormalizer.normalize_metric_summary(
-                    service_name=service,
-                    metric_name="cpu_burn_ms",
-                    metric_value=80.0 if has_res_fault else 0.0,
-                    unit="ms",
-                    query=f"query_metrics(service={service})"
-                )
-
+            units = {"error_rate": "ratio", "total_requests": "count", "p95_latency_ms": "ms", "cpu_ms_per_request": "ms"}
+            evidence = []
+            for metric, unit in units.items():
+                if metric not in stats:
+                    continue  # absent metric = not instrumented; reporting 0 would be a fabricated "normal"
+                if is_live:
+                    evidence.append(LiveTelemetryNormalizer.normalize_prometheus_metric(
+                        service=service, metric_name=metric, metric_value=stats[metric], unit=unit,
+                        query=f"query_metrics(service={service})"))
+                else:
+                    evidence.append(TelemetryNormalizer.normalize_metric_summary(
+                        service_name=service, metric_name=metric, metric_value=stats[metric], unit=unit,
+                        query=f"query_metrics(service={service})"))
             return ToolResult(
                 tool_name=self.name,
                 status=ToolExecutionStatus.SUCCESS,
-                evidence=[ev1, ev2, ev3],
-                raw_output={**stats, "has_resource_anomaly": has_res_fault},
+                evidence=evidence,
+                raw_output={k: v for k, v in stats.items() if k != "active_faults"},
                 duration_ms=duration_ms
             )
         except Exception as exc:

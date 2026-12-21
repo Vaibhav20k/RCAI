@@ -1,6 +1,6 @@
 # Safety and Authorization Policy Engine
 import uuid
-from typing import Dict, Any, List, Optional, Set, Tuple
+from typing import Callable, Dict, Any, List, Optional, Set, Tuple
 from agent.policies.models import (
     RemediationProposal,
     PolicyCheckResult,
@@ -12,6 +12,11 @@ from backend.incidents.models import Incident, IncidentStatus
 from backend.config import get_settings
 from discovery.registry import get_current_topology_services, DEFAULT_SIMULATOR_NODES
 
+# Never auto-authorized, whatever AUTO_EXECUTE_PLAYBOOKS says: these discard state (cache contents, the
+# currently deployed release) or are arbitrary. Restarts, scaling and index rebuilds stay eligible.
+DESTRUCTIVE_ACTIONS = {RemediationActionType.FLUSH_CACHE, RemediationActionType.ROLLBACK_VERSION,
+                       RemediationActionType.ROLLBACK_DEPLOY, RemediationActionType.FORBIDDEN_COMMAND}
+
 # Fallback reference set for backwards-compatibility
 VALID_TOPOLOGY_SERVICES = set(DEFAULT_SIMULATOR_NODES.keys())
 
@@ -19,10 +24,13 @@ class PolicyEngine:
     def __init__(
         self,
         auto_approve_low_risk: bool = True,
-        allowed_services: Optional[Set[str]] = None
+        allowed_services: Optional[Set[str]] = None,
+        approval_checker: Optional[Callable[[RemediationProposal], bool]] = None
     ):
         self.auto_approve_low_risk = auto_approve_low_risk
         self.allowed_services = allowed_services
+        # Verifies a proposal carries a real, consumed, hash-matched approval. None = no approval can be verified.
+        self.approval_checker = approval_checker
         self._executed_remediations: Dict[str, Set[str]] = {} # incident_id -> set of action_keys
         self._approval_tokens: Dict[str, RemediationProposal] = {}
 
@@ -34,8 +42,10 @@ class PolicyEngine:
     def evaluate_proposal(
         self,
         proposal: RemediationProposal,
-        incident: Optional[Incident] = None
+        incident: Optional[Incident] = None,
+        require_approval: bool = True
     ) -> PolicyCheckResult:
+        """require_approval=False only validates the proposal (used when proposing, before any approval exists)."""
         # 1. Check forbidden actions
         if proposal.action_type == RemediationActionType.FORBIDDEN_COMMAND:
             return PolicyCheckResult(
@@ -85,8 +95,16 @@ class PolicyEngine:
                 rejection_reason=f"Action {action_key} has already been executed for incident {proposal.incident_id}"
             )
 
-        # 5. Pre-authorized execution mode bypasses manual approval modal
+        # 5. Pre-authorized mode is checked against server config, never trusted from the proposal itself
         if proposal.authorization_mode == ExecutionAuthorizationMode.PRE_AUTHORIZED_AUTO:
+            settings = get_settings()
+            if (not settings.AUTO_EXECUTE_ENABLED or proposal.action_type.value not in settings.AUTO_EXECUTE_PLAYBOOKS
+                    or proposal.action_type in DESTRUCTIVE_ACTIONS):
+                return PolicyCheckResult(
+                    is_allowed=False,
+                    policy_code="DENIED_NOT_PRE_AUTHORIZED",
+                    rejection_reason=f"'{proposal.action_type.value}' is not pre-authorized by server configuration"
+                )
             return PolicyCheckResult(
                 is_allowed=True,
                 requires_human_approval=False,
@@ -95,26 +113,26 @@ class PolicyEngine:
                 policy_code="ALLOWED_PRE_AUTHORIZED"
             )
 
-        # 6. Risk level and human approval check
-        if proposal.risk_level in [RemediationRiskLevel.HIGH, RemediationRiskLevel.CRITICAL]:
-            token = f"appr_tok_{uuid.uuid4().hex[:8]}"
-            self._approval_tokens[token] = proposal
+        if not require_approval:
+            return PolicyCheckResult(is_allowed=True, requires_human_approval=True, policy_code="VALID_PENDING_APPROVAL")
+
+        # 6. Every human-approved mutation needs a verified approval bound to this exact action
+        if self.approval_checker is not None and self.approval_checker(proposal):
             return PolicyCheckResult(
                 is_allowed=True,
-                requires_human_approval=True,
-                is_pre_authorized=False,
+                requires_human_approval=False,
                 authorization_mode=ExecutionAuthorizationMode.HUMAN_APPROVED,
-                policy_code="REQUIRES_HUMAN_APPROVAL",
-                approval_token=token
+                policy_code="ALLOWED_APPROVED"
             )
-
-        # Approved for standard human-approved execution
+        token = f"appr_tok_{uuid.uuid4().hex[:8]}"
+        self._approval_tokens[token] = proposal
         return PolicyCheckResult(
             is_allowed=True,
-            requires_human_approval=False,
+            requires_human_approval=True,
             is_pre_authorized=False,
             authorization_mode=ExecutionAuthorizationMode.HUMAN_APPROVED,
-            policy_code="ALLOWED"
+            policy_code="REQUIRES_HUMAN_APPROVAL",
+            approval_token=token
         )
 
     def evaluate_auto_execution_eligibility(

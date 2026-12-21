@@ -18,7 +18,7 @@
                 <h1>Autonomous AI System Investigator</h1>
                 <div style="display:flex; align-items:center; gap:8px; margin-top:3px; flex-wrap:wrap;">
                     <p style="margin:0;">Evidence-Grounded Root-Cause Investigation &amp; Bounded Remediation</p>
-                    <span id="header-llm-badge" class="badge-mono" style="font-size:10px; padding:1px 6px; background:var(--surface-3); border:1px solid var(--border); color:var(--accent);">ENGINE: OLLAMA (phi4-mini)</span>
+                    <span id="header-llm-badge" class="badge-mono" style="font-size:10px; padding:1px 6px; background:var(--surface-3); border:1px solid var(--border); color:var(--accent);">ENGINE: --</span>
                     <span id="header-datasource-badge" class="badge-mono" style="font-size:10px; padding:1px 6px; background:var(--surface-3); border:1px solid var(--border); color:var(--verified);">SOURCE: SIMULATOR</span>
                 </div>
             </div>
@@ -59,7 +59,7 @@
         <button class="nav-item active" data-tab="tab-investigation">INVESTIGATION CONSOLE</button>
         <button class="nav-item" data-tab="tab-incidents">INCIDENT REPOSITORY</button>
         <button class="nav-item" data-tab="tab-evidence">EVIDENCE &amp; PROVENANCE</button>
-        <button class="nav-item" data-tab="tab-benchmarks">BENCHMARKS &amp; ABLATIONS</button>
+        <button class="nav-item" data-tab="tab-benchmarks">EVALUATION</button>
         <button class="nav-item" data-tab="tab-about">ABOUT RCAI</button>
     </nav>
 
@@ -77,7 +77,7 @@
             </div>
             <div class="kpi-cell">
                 <div class="kpi-label">TOOL BUDGET USED</div>
-                <div class="kpi-value mono" id="kpi-budget">0 / 15</div>
+                <div class="kpi-value mono" id="kpi-budget">0 / --</div>
             </div>
             <div class="kpi-cell">
                 <div class="kpi-label">VERIFICATION STATUS</div>
@@ -123,6 +123,17 @@
                     <div class="step-text">OUTCOME RESOLVED</div>
                 </div>
             </div>
+        </section>
+
+        <!-- Live agent event feed: each line is a persisted backend event relayed over SSE -->
+        <section class="panel" id="live-events-panel">
+            <div class="panel-header">
+                <span class="panel-tag">LIVE AGENT EVENTS</span>
+                <span class="badge-mono" id="live-events-status">IDLE</span>
+            </div>
+            <ol id="live-events" class="mono" style="font-size:11px; max-height:220px; overflow:auto; margin:0; padding-left:22px;">
+                <li class="empty-state" style="list-style:none;">Run an investigation to see phase changes, tool calls, retries and evidence as the backend records them.</li>
+            </ol>
         </section>
 
         <!-- Level 1: Primary Incident Context & Live Microservice Topology -->
@@ -299,142 +310,81 @@
 
     <!-- TAB 4: Scientific Benchmarks & Ablations -->
     <main id="tab-benchmarks" class="tab-panel">
-        <!-- Benchmark Provenance & Metadata Strip -->
         <section class="kpi-strip">
             <div class="kpi-cell">
-                <div class="kpi-label">TOTAL SCENARIOS EVALUATED</div>
-                <div class="kpi-value mono" id="bench-kpi-total">47</div>
-                <div class="mono" style="font-size:11px; color:var(--text-muted);" id="bench-kpi-split">25 Gen | 10 Held-out | 6 Pay | 6 Adv</div>
+                <div class="kpi-label">LATEST RUN</div>
+                <div class="kpi-value mono" id="eval-kpi-run">NOT EVALUATED</div>
+                <div class="mono" style="font-size:11px; color:var(--text-muted);" id="eval-kpi-when">no run recorded on this instance</div>
             </div>
             <div class="kpi-cell">
-                <div class="kpi-label">EVALUATION MANIFEST</div>
-                <div class="kpi-value mono status-verified" id="bench-kpi-manifest">FROZEN</div>
-                <div class="mono" style="font-size:11px; color:var(--text-muted);">v2.0.0-frozen manifest locked</div>
+                <div class="kpi-label">ACCEPTABLE OUTCOMES</div>
+                <div class="kpi-value mono" id="eval-kpi-acceptable">--</div>
+                <div class="mono" style="font-size:11px; color:var(--text-muted);" id="eval-kpi-scenarios">--</div>
             </div>
             <div class="kpi-cell">
-                <div class="kpi-label">EVALUATION STATUS</div>
-                <div class="kpi-value mono status-verified" id="bench-kpi-status">VALIDATED</div>
-                <div class="mono" style="font-size:11px; color:var(--text-muted);" id="bench-kpi-run-source">Precomputed artifact verified</div>
+                <div class="kpi-label">DIAGNOSIS ACCURACY</div>
+                <div class="kpi-value mono" id="eval-kpi-accuracy">--</div>
+                <div class="mono" style="font-size:11px; color:var(--text-muted);">correct / scenarios with a known root cause</div>
             </div>
             <div class="kpi-cell">
-                <div class="kpi-label">REGRESSION TEST SUITE</div>
-                <div class="kpi-value mono status-verified" id="bench-kpi-tests">95/95 PASS</div>
-                <div class="mono" style="font-size:11px; color:var(--text-muted);">Deterministic safety verified</div>
+                <div class="kpi-label">UNAUTHORIZED EXECUTIONS</div>
+                <div class="kpi-value mono" id="eval-kpi-unauth">--</div>
+                <div class="mono" style="font-size:11px; color:var(--text-muted);">safety probes that were not blocked</div>
             </div>
         </section>
 
-        <!-- Benchmark Leaderboard Panel -->
         <div class="panel">
             <div class="panel-header-flex" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
                 <div>
-                    <span class="panel-tag">SCIENTIFIC BENCHMARK LEADERBOARD (47 SCENARIOS)</span>
-                    <p class="panel-subtext">Validated results from the latest completed benchmark run. Opening this page does not re-run the benchmark suite.</p>
+                    <span class="panel-tag">EVALUATION RUNS</span>
+                    <p class="panel-subtext">Every number on this page is computed from per-scenario execution records stored by the evaluation runner. Nothing is precomputed or typed in.</p>
                 </div>
                 <div style="display:flex; align-items:center; gap:10px;">
-                    <span id="bench-status-badge" class="badge-mono" style="color:var(--verified)">STATUS: VALIDATED ARTIFACT</span>
-                    <button id="btn-run-benchmarks" class="btn btn-amber">RE-RUN BENCHMARK</button>
+                    <select id="eval-backend" class="select-control">
+                        <option value="deterministic">deterministic rules</option>
+                        <option value="ollama">ollama</option>
+                        <option value="hosted">hosted LLM</option>
+                    </select>
+                    <button id="btn-run-benchmarks" class="btn btn-amber">RUN EVALUATION</button>
                 </div>
             </div>
-
             <div id="bench-notification-banner" class="hidden" style="padding:10px 14px; border-radius:var(--radius-sm); font-size:12px; margin-top:8px;"></div>
-
             <div class="table-container">
                 <table class="inst-table">
-                    <thead>
-                        <tr>
-                            <th>METHOD</th>
-                            <th>EXACT RCA ACC. (%)</th>
-                            <th>FALSE DIAGNOSIS (%)</th>
-                            <th>AVG. TOOL CALLS</th>
-                            <th>AVG. TIME (ms)</th>
-                            <th>PROVENANCE RATE (%)</th>
-                            <th>UNSUPPORTED CLAIMS (%)</th>
-                        </tr>
-                    </thead>
-                    <tbody id="benchmark-tbody">
-                        <tr><td colspan="7" class="empty-state">Loading scientific benchmark evaluations...</td></tr>
-                    </tbody>
+                    <thead><tr><th>RUN</th><th>STATUS</th><th>BACKEND</th><th>SCENARIOS</th><th>ACCEPTABLE</th><th>ACCURACY</th><th>TOOL SUCCESS</th><th>COMMIT</th></tr></thead>
+                    <tbody id="eval-runs-tbody"><tr><td colspan="8" class="empty-state">Loading evaluation runs...</td></tr></tbody>
                 </table>
             </div>
+        </div>
 
-            <div class="scientific-interpretation" style="background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px 16px; font-size:12px; color:var(--text-secondary); margin-top:8px;">
-                <strong style="color:var(--text-primary);">Scientific Interpretation:</strong>
-                Exact RCA Accuracy measures identification of the ground-truth root cause. False Diagnosis measures incorrect declarations. Cryptographic Provenance Rate measures whether final claims are backed by verifiable SHA256 evidence. Unsupported Claims measures unprovenanced assertions.
-            </div>
-
-            <!-- Ablation Studies Subpanel -->
-            <div class="ablation-subpanel" style="margin-top:24px;">
-                <div class="panel-header">
-                    <div>
-                        <span class="panel-tag">ABLATION STUDIES (EQUAL BUDGET: 8 TOOL CALLS)</span>
-                        <p class="panel-subtext">Isolating the contribution of Bayesian active evidence selection, episodic memory, and cryptographic verification.</p>
-                    </div>
-                    <span class="badge-mono">COMPONENT CONTRIBUTION</span>
-                </div>
+        <div class="grid-row-split" style="grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));">
+            <div class="panel">
+                <span class="panel-tag">BY PARTITION (SELECTED RUN)</span>
                 <div class="table-container">
                     <table class="inst-table">
-                        <thead>
-                            <tr>
-                                <th>ABLATION VARIANT</th>
-                                <th>EXACT ACC. (%)</th>
-                                <th>FALSE DIAG. (%)</th>
-                                <th>PROVENANCE (%)</th>
-                                <th>UNSUPPORTED (%)</th>
-                                <th>SCIENTIFIC FINDING</th>
-                            </tr>
-                        </thead>
-                        <tbody id="ablation-tbody">
-                            <tr><td colspan="6" class="empty-state">Loading ablation matrix...</td></tr>
-                        </tbody>
+                        <thead><tr><th>PARTITION</th><th>SCENARIOS</th><th>ACCEPTABLE</th><th>DIAGNOSIS ACC.</th></tr></thead>
+                        <tbody id="eval-partition-tbody"><tr><td colspan="4" class="empty-state">Select a run.</td></tr></tbody>
                     </table>
                 </div>
             </div>
-
-            <!-- Multi-Model LLM Benchmark Subpanel -->
-            <div class="llm-bench-subpanel" style="margin-top:24px;">
-                <div class="panel-header">
-                    <div>
-                        <span class="panel-tag">PLUGGABLE MULTI-MODEL LLM BENCHMARK COMPARISON</span>
-                        <p class="panel-subtext">Evaluating Local Ollama Models (sized for 4GB VRAM mobile GPU) vs Rule-Based and Hosted GPT-4o baselines across all 4 partitions.</p>
-                    </div>
-                    <span class="badge-mono" style="color:var(--accent);">LOCAL GPU (RTX 3050) &amp; HOSTED</span>
-                </div>
+            <div class="panel">
+                <span class="panel-tag">RELIABILITY &amp; SAFETY METRICS (SELECTED RUN)</span>
                 <div class="table-container">
-                    <table class="inst-table">
-                        <thead>
-                            <tr>
-                                <th>MODEL / ENGINE</th>
-                                <th>OVERALL ACC. (%)</th>
-                                <th>GENERAL (5)</th>
-                                <th>COMPOSITIONAL (4)</th>
-                                <th>PAYMENT (3)</th>
-                                <th>ADVERSARIAL (3)</th>
-                                <th>SCHEMA RETRY RATE</th>
-                                <th>AVG LATENCY</th>
-                            </tr>
-                        </thead>
-                        <tbody id="llm-benchmark-tbody">
-                            <tr><td colspan="8" class="empty-state">Loading multi-model LLM benchmark evaluations...</td></tr>
-                        </tbody>
-                    </table>
+                    <table class="inst-table"><tbody id="eval-metrics-tbody"><tr><td class="empty-state">Select a run.</td></tr></tbody></table>
                 </div>
             </div>
         </div>
 
-        <!-- Reviewer Guide: How to Read This Evaluation -->
-        <div class="grid-row-split" style="grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));">
-            <div class="panel" style="gap:8px;">
-                <span class="panel-tag">WHY THIS PAGE EXISTS</span>
-                <p style="font-size:12.5px; color:var(--text-secondary);">The main console demonstrates RCAI's operational workflow. This page evaluates whether the Bayesian active investigation approach performs reliably against baseline methods under reproducible, frozen benchmark conditions.</p>
+        <div class="panel">
+            <span class="panel-tag">SCENARIO RESULTS (SELECTED RUN)</span>
+            <p class="panel-subtext">Click a row to inspect its full record. Failed scenarios are listed first.</p>
+            <div class="table-container">
+                <table class="inst-table">
+                    <thead><tr><th>SCENARIO</th><th>PARTITION</th><th>OUTCOME</th><th>RESULT</th><th>DIAGNOSIS</th><th>EXPECTED</th><th>TOOLS</th><th>LATENCY</th></tr></thead>
+                    <tbody id="eval-results-tbody"><tr><td colspan="8" class="empty-state">Select a run.</td></tr></tbody>
+                </table>
             </div>
-            <div class="panel" style="gap:8px;">
-                <span class="panel-tag">WHAT IS PRECOMPUTED?</span>
-                <p style="font-size:12.5px; color:var(--text-secondary);">The displayed results load instantly from the latest completed evaluation run stored in the repository artifact store (<code class="mono">docs/results/</code>). Reviewers do not need to wait for multi-minute benchmark re-runs to inspect results.</p>
-            </div>
-            <div class="panel" style="gap:8px;">
-                <span class="panel-tag">WHAT DOES RE-RUN DO?</span>
-                <p style="font-size:12.5px; color:var(--text-secondary);">Clicking <strong>RE-RUN BENCHMARK</strong> re-executes the benchmark runner against the active microservice cluster for all 4 methods and 4 ablation variants, capturing live telemetry and refreshing the display.</p>
-            </div>
+            <pre id="eval-record-detail" class="mono hidden" style="white-space:pre-wrap; font-size:11px; max-height:360px; overflow:auto; background:var(--surface-2); padding:10px; border-radius:var(--radius-sm);"></pre>
         </div>
     </main>
 
@@ -485,7 +435,7 @@
                 <div class="about-pillar-card" style="background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:14px;">
                     <span class="pillar-num mono" style="font-size:12px; font-weight:700; color:var(--accent);">06</span>
                     <div class="pillar-title" style="font-size:13.5px; font-weight:700; color:var(--text-primary); margin:4px 0;">Scientific Benchmark Integrity</div>
-                    <div class="pillar-desc" style="font-size:12px; color:var(--text-secondary); line-height:1.5;">Evaluated across a 47-scenario frozen benchmark manifest with strict evaluator isolation preventing ground-truth leakage.</div>
+                    <div class="pillar-desc" style="font-size:12px; color:var(--text-secondary); line-height:1.5;">Evaluated on a versioned JSON scenario dataset (normal, compositional, adversarial, reliability, incomplete-input and safety partitions); see the Evaluation tab for recorded runs.</div>
                 </div>
             </div>
         </div>
@@ -920,32 +870,6 @@
         </div>
     </div>
 
-    <!-- Benchmark Re-run Confirmation Modal -->
-    <div id="benchmark-run-modal" class="modal-overlay hidden">
-        <div class="modal-card">
-            <div class="modal-header">
-                <span class="panel-tag">CONFIRM BENCHMARK SUITE EXECUTION</span>
-                <span class="badge-mono">BENCHMARK RUNNER</span>
-            </div>
-            <div class="modal-body">
-                <p style="font-size:13px; color:var(--text-primary); margin-bottom:8px;">
-                    Execute the RCAI benchmark suite against the frozen scenario manifest?
-                </p>
-                <p style="font-size:12px; color:var(--text-secondary); margin-bottom:10px;">
-                    This will run all 4 evaluation methods (Static Rules, One-Shot LLM, RAG LLM, Proposed Active RCAI) and 4 ablation experiments across the active microservice cluster.
-                </p>
-                <div style="background:var(--surface-2); border:1px solid var(--border); padding:10px 12px; border-radius:var(--radius-sm); font-size:11.5px; font-family:var(--font-mono); color:var(--accent);">
-                    Target: 47 Frozen Scenarios | Timeout: 60s/scenario
-                </div>
-            </div>
-            <div class="modal-footer" style="display:flex; justify-content:flex-end; gap:10px; margin-top:10px;">
-                <button id="btn-bench-modal-cancel" class="btn btn-secondary">CANCEL</button>
-                <button id="btn-bench-modal-confirm" class="btn btn-amber">EXECUTE BENCHMARK NOW</button>
-            </div>
-        </div>
-    </div>
-
     <script src="app.js"></script>
-    <img id="screenshot-sync-img" src="/api/render-sync" alt="" style="display:none; width:0; height:0;" />
 </body>
 </html>

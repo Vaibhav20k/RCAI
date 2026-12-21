@@ -52,7 +52,7 @@ def test_bad_deployment_error_rate_fault(cluster):
         json={"order_id": "ord_100", "user_id": "usr_2", "amount": 99.0}
     )
     assert resp.status_code == 500
-    assert resp.json()["error"] == "InjectedFaultError"
+    assert resp.json()["error"] == "Internal Server Error"
 
 def test_downstream_dependency_latency_fault(cluster):
     # Inject latency on dependency service

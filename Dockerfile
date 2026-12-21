@@ -18,11 +18,17 @@ COPY . .
 # Set environment variables
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PORT=8000
+    PORT=8000 \
+    RCAI_DB_PATH=/app/data/rcai.db
+
+# investigation state, audit chain and evaluation runs survive container restarts
+RUN mkdir -p /app/data && useradd --create-home rcai && chown -R rcai /app
+VOLUME ["/app/data"]
+USER rcai
 
 # Health check probe
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:${PORT}/health || exit 1
+    CMD curl -f http://localhost:${PORT}/api/v1/health/ready || exit 1
 
 EXPOSE ${PORT}
 

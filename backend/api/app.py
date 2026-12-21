@@ -1,463 +1,314 @@
-import time
-import hmac
+# RCAI API. New clients use /api/v1 (backend/api/v1.py). The unversioned routes below are kept for the
+# existing console and scripts; they are thin adapters over the same persistent InvestigationService.
 import base64
-from typing import Dict, Any, List, Optional
-from fastapi import FastAPI, HTTPException, Header
+import hmac
+import json
+import logging
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel
-from simulator.services.runner import InProcessCluster
-from simulator.scenarios.runner import ScenarioRunner
-from benchmark.scenarios.registry import ALL_SCENARIOS, ScenarioDefinition
-from backend.incidents.models import Incident, IncidentSeverity, IncidentStatus, AgentIncidentView
-from backend.incidents.detector import IncidentDetector
-from tools.registry import create_default_investigation_tools
-from agent.investigator.loop import ActiveInvestigator
-from agent.investigator.state import InvestigationState
-from agent.verification.engine import RootCauseVerifier
-from agent.verification.models import RootCauseDecision, IncidentReport
-from agent.policies.models import RemediationProposal, RemediationActionType, ExecutionAuthorizationMode
-from agent.policies.engine import PolicyEngine, VALID_TOPOLOGY_SERVICES
-from discovery.registry import get_current_topology, get_current_topology_services
-from tools.remediation.factory import get_remediation_executor
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from agent.verification.outcome import RemediationOutcomeVerifier, get_outcome_verifier
-from benchmark.evaluators.evaluator import BenchmarkRunner
-from benchmark.evaluators.ablation import AblationExperimentRunner
-from backend.ingestion.models import AlertmanagerPayload, AlertIngestionResult
-from backend.ingestion.normalizer import AlertNormalizer
-from backend.escalation.models import EscalationBrief
-from backend.escalation.dispatcher import EscalationDispatcher, global_escalation_dispatcher
+from agent.runtime.orchestrator import TERMINAL, Phase
+from backend.api.v1 import router as v1_router
 from backend.config import get_settings
+from backend.escalation.dispatcher import global_escalation_dispatcher
+from backend.incidents.models import Incident, IncidentStatus
+from backend.ingestion.models import AlertIngestionResult, AlertmanagerPayload
+from backend.ingestion.normalizer import AlertNormalizer
+from backend.observability import ACTIVE_INVESTIGATIONS, HTTP_REQUESTS, REGISTRY, configure_logging, request_id_var
+from backend.runtime import get_runtime
+from backend.security import require_api_key
+from benchmark.scenarios.registry import ALL_SCENARIOS
+from discovery.registry import get_current_topology
 
-app = FastAPI(title="RCAI Investigation Console API", version="1.0.0")
+settings = get_settings()
+configure_logging(settings.LOG_FORMAT)
+log = logging.getLogger("rcai.api")
 
-import os
-allowed_origins_env = os.environ.get("ALLOWED_ORIGINS", "*")
-allowed_origins = [o.strip() for o in allowed_origins_env.split(",") if o.strip()]
+app = FastAPI(title="RCAI Investigation API", version="3.0.0",
+              description="Persistent, tool-using incident investigation agent. See /docs and docs/API_REFERENCE.md.")
+app.include_router(v1_router)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=allowed_origins if allowed_origins else ["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+origins = [o for o in settings.ALLOWED_ORIGINS if o != "*"]
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
+                   allow_methods=["GET", "POST"], allow_headers=["Content-Type", "X-API-Key", "Authorization", "Idempotency-Key", "X-Request-ID"])
 
-# Shared In-Memory Runtime State
-cluster = InProcessCluster()
-scenario_runner = ScenarioRunner(cluster)
-tools_reg = create_default_investigation_tools(cluster)
-investigator = ActiveInvestigator(tool_registry=tools_reg)
-verifier = RootCauseVerifier()
-policy_engine = PolicyEngine()
-remediation_executor = get_remediation_executor(cluster, policy_engine)
-outcome_verifier = get_outcome_verifier(cluster)
 
-incidents_db: Dict[str, Incident] = {}
-investigations_db: Dict[str, InvestigationState] = {}
-reports_db: Dict[str, IncidentReport] = {}
-outcomes_db: Dict[str, Any] = {}
+@app.middleware("http")
+async def correlation_middleware(request: Request, call_next):
+    rid = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:16]
+    token = request_id_var.set(rid)
+    t0 = time.perf_counter()
+    try:
+        response = await call_next(request)
+    finally:
+        request_id_var.reset(token)
+    route = request.scope.get("route")
+    HTTP_REQUESTS.labels(request.method, getattr(route, "path", "unmatched"), str(response.status_code)).inc()
+    response.headers["X-Request-ID"] = rid
+    if request.url.path.startswith("/api/"):
+        log.info("%s %s -> %d in %.1fms", request.method, request.url.path, response.status_code, (time.perf_counter() - t0) * 1000)
+    return response
 
-# Seed initial incident from Scenario 1
-sc1 = ALL_SCENARIOS[0]
-scenario_runner.execute_scenario(sc1)
-seed_inc = Incident(
-    scenario_id=sc1.scenario_id,
-    service=sc1.service,
-    symptom=sc1.symptom_description,
-    severity=sc1.severity,
-    ground_truth=sc1.ground_truth
-)
-incidents_db[seed_inc.incident_id] = seed_inc
+
+def _envelope_error(request: Request, status: int, code: str, message: Any):
+    if request.url.path.startswith("/api/v1"):
+        return JSONResponse(status_code=status, content={"data": None, "error": {"code": code, "message": message},
+                                                          "meta": {"request_id": request_id_var.get()}})
+    return JSONResponse(status_code=status, content={"detail": message})
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request: Request, exc: StarletteHTTPException):
+    return _envelope_error(request, exc.status_code, f"HTTP_{exc.status_code}", exc.detail)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    return _envelope_error(request, 422, "VALIDATION_ERROR", json.loads(json.dumps(exc.errors(), default=str)))
+
+
+@app.on_event("startup")
+def on_startup():
+    rt = get_runtime()
+    if settings.RCAI_RESUME_ON_STARTUP:
+        rt.resume()
+    if not settings.RCAI_API_KEY:
+        log.warning("RCAI_API_KEY not set: mutating endpoints accept loopback clients only")
+
+
+@app.get("/metrics")
+def metrics():
+    counts = get_runtime().store.phase_counts()
+    ACTIVE_INVESTIGATIONS.set(sum(v for k, v in counts.items() if k not in {p.value for p in TERMINAL}))
+    return Response(generate_latest(REGISTRY), media_type=CONTENT_TYPE_LATEST)
+
+
+# ------------------------------------------------------------------ legacy routes
+incidents_db: Dict[str, Incident] = {}  # legacy view: incidents created through unversioned routes
+
+
+def _seed() -> Incident:
+    rt = get_runtime()
+    sc = ALL_SCENARIOS[0]
+    rt.scenario_runner.execute_scenario(sc)
+    inc = Incident(scenario_id=f"sim_{uuid.uuid4().hex[:6]}", service=sc.service, symptom=sc.symptom_description, severity=sc.severity)
+    incidents_db[inc.incident_id] = inc
+    rt.store.save_incident(inc.incident_id, inc.to_agent_view().model_dump(mode="json"))
+    return inc
+
+
+seed_inc = _seed()
+scenario_runner = get_runtime().scenario_runner  # legacy alias used by older scripts/tests
+
+PHASE_TO_STATUS = {Phase.RESOLVED: IncidentStatus.RESOLVED, Phase.ROLLED_BACK: IncidentStatus.UNRESOLVED,
+                   Phase.ESCALATED: IncidentStatus.ESCALATED, Phase.INSUFFICIENT_EVIDENCE: IncidentStatus.ESCALATED,
+                   Phase.FAILED: IncidentStatus.ESCALATED, Phase.REJECTED: IncidentStatus.UNRESOLVED,
+                   Phase.AWAITING_APPROVAL: IncidentStatus.REMEDIATION_PENDING}
+
+
+ACTIVE_STATUSES = {IncidentStatus.DETECTED, IncidentStatus.INVESTIGATING, IncidentStatus.ROOT_CAUSE_PROPOSED,
+                   IncidentStatus.REMEDIATION_PENDING}
+
+
+def _sync_status(inc: Incident, rec) -> None:
+    if rec is not None and rec.phase in PHASE_TO_STATUS:
+        inc.status = PHASE_TO_STATUS[rec.phase]
+
 
 @app.get("/health")
 def health():
-    cfg = get_settings()
-    return {
-        "status": "UP",
-        "service": "rcai-investigation-backend",
-        "version": "2.2.0",
-        "llm_backend": cfg.LLM_BACKEND,
-        "ollama_model": cfg.OLLAMA_MODEL if cfg.LLM_BACKEND == "ollama" else None,
-        "data_source": cfg.DATA_SOURCE,
-        "remediation_target": cfg.REMEDIATION_EXECUTION_TARGET,
-        "auto_execution_enabled": cfg.AUTO_EXECUTE_ENABLED,
-        "timestamp": time.time()
-    }
-
-
+    return {"status": "UP", "service": "rcai-investigation-backend", "version": "3.0.0",
+            "llm_backend": settings.LLM_BACKEND, "data_source": settings.DATA_SOURCE,
+            "remediation_target": settings.REMEDIATION_EXECUTION_TARGET,
+            "auto_execution_enabled": settings.AUTO_EXECUTE_ENABLED, "timestamp": time.time()}
 
 
 @app.get("/api/scenarios")
 def list_scenarios():
-    return [
-        {
-            "scenario_id": sc.scenario_id,
-            "name": sc.name,
-            "service": sc.service,
-            "symptom": sc.symptom_description,
-            "severity": sc.severity.value,
-            "category": sc.ground_truth.root_cause_type,
-            "description": sc.ground_truth.description
-        }
-        for sc in ALL_SCENARIOS
-    ]
+    # ground truth is intentionally not returned: the console must not be able to show the answer
+    return [{"scenario_id": sc.scenario_id, "name": sc.name, "service": sc.service, "symptom": sc.symptom_description,
+             "severity": sc.severity.value} for sc in ALL_SCENARIOS]
+
 
 @app.post("/api/scenarios/inject/{scenario_id}")
-def inject_scenario(scenario_id: str):
+def inject_scenario(scenario_id: str, who: str = Depends(require_api_key)):
     sc = next((s for s in ALL_SCENARIOS if s.scenario_id == scenario_id), None)
     if not sc:
         raise HTTPException(status_code=404, detail=f"Scenario {scenario_id} not found")
-
-    # Clear prior cluster faults and inject new scenario
-    cluster.clear_all_faults()
-    scenario_runner.execute_scenario(sc)
-
-    inc = Incident(
-        scenario_id=sc.scenario_id,
-        service=sc.service,
-        symptom=sc.symptom_description,
-        severity=sc.severity,
-        ground_truth=sc.ground_truth,
-        status=IncidentStatus.DETECTED
-    )
+    rt = get_runtime()
+    rt.scenario_runner.execute_scenario(sc)
+    inc = Incident(scenario_id=f"sim_{uuid.uuid4().hex[:6]}", service=sc.service, symptom=sc.symptom_description,
+                   severity=sc.severity, status=IncidentStatus.DETECTED)
     incidents_db[inc.incident_id] = inc
-    return {
-        "status": "INJECTED",
-        "scenario_id": sc.scenario_id,
-        "incident": inc.model_dump()
-    }
+    rt.store.save_incident(inc.incident_id, inc.to_agent_view().model_dump(mode="json"))
+    return {"status": "INJECTED", "scenario_id": sc.scenario_id, "incident": inc.to_agent_view().model_dump(mode="json")}
+
+
+def _latest_investigation(incident_id: str):
+    rows = get_runtime().store.list_investigations(1, 0, incident_id)
+    return get_runtime().service.load(rows[0]["investigation_id"]) if rows else None
+
 
 @app.get("/api/incidents")
 def list_incidents():
-    return [
-        {
-            "incident_id": inc.incident_id,
-            "scenario_id": inc.scenario_id,
-            "service": inc.service,
-            "symptom": inc.symptom,
-            "severity": inc.severity.value,
-            "status": inc.status.value,
-            "started_at": inc.started_at,
-            "detected_at": inc.detected_at,
-            "target_mode": inc.target_mode,
-            "data_source": inc.data_source,
-            "has_investigation": (inc.incident_id in [inv.incident.incident_id for inv in investigations_db.values()]),
-            "has_remediation": (inc.incident_id in outcomes_db)
-        }
-        for inc in incidents_db.values()
-    ]
+    out = []
+    for inc in incidents_db.values():
+        rec = _latest_investigation(inc.incident_id)
+        out.append({"incident_id": inc.incident_id, "scenario_id": inc.scenario_id, "service": inc.service,
+                    "symptom": inc.symptom, "severity": inc.severity.value,
+                    "status": rec.phase.value if rec else inc.status.value, "started_at": inc.started_at,
+                    "detected_at": inc.detected_at, "target_mode": inc.target_mode, "data_source": inc.data_source,
+                    "has_investigation": rec is not None,
+                    "has_remediation": bool(rec and rec.phase in (Phase.RESOLVED, Phase.ROLLED_BACK))})
+    return out
+
+
+def _legacy_payload(rec) -> Dict[str, Any]:
+    st = rec.state
+    return {
+        "investigation_id": rec.investigation_id, "incident_id": rec.incident.incident_id, "phase": rec.phase.value,
+        "target_mode": rec.incident.target_mode, "data_source": rec.incident.data_source,
+        "is_completed": st.is_completed or rec.phase in TERMINAL, "stop_reason": st.stop_reason,
+        "steps_taken": st.current_step, "current_step": st.current_step,
+        "hypotheses": [h.model_dump(mode="json") for h in st.hypothesis_set.hypotheses],
+        "action_history": [a.model_dump(mode="json") for a in st.action_history],
+        "evidence_store": {k: {**v.model_dump(mode="json"), "integrity_verified": v.verify_integrity()} for k, v in st.evidence_store.items()},
+        "budget": {"tool_calls_used": st.current_step, "tool_calls_max": st.budget_max_tool_calls,
+                   "time_seconds_used": round(st.active_seconds, 2), "time_seconds_max": st.budget_max_seconds},
+        "top_hypothesis": st.final_root_cause_hypothesis.model_dump(mode="json") if st.final_root_cause_hypothesis else None,
+        "report": rec.report.model_dump(mode="json") if rec.report else None,
+        "approval": {"approval_id": rec.approval_id, "action_hash": rec.action_hash} if rec.approval_id else None,
+        "missing_information": rec.missing_information, "inferences": rec.inferences,
+        "escalation_reason": rec.escalation_reason,
+    }
+
 
 @app.get("/api/incidents/{incident_id}")
 def get_incident(incident_id: str):
     inc = incidents_db.get(incident_id)
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
+    rec = _latest_investigation(incident_id)
+    return {"incident": inc.to_agent_view().model_dump(mode="json"),
+            "investigation": _legacy_payload(rec) if rec else None,
+            "report": rec.report.model_dump(mode="json") if rec and rec.report else None,
+            "outcome": rec.outcome if rec and rec.phase in (Phase.RESOLVED, Phase.ROLLED_BACK) else None}
 
-    # Find matching investigation state if exists
-    matching_state = next((s for s in investigations_db.values() if s.incident.incident_id == incident_id), None)
-    matching_report = reports_db.get(incident_id)
-    matching_outcome = outcomes_db.get(incident_id)
-
-    return {
-        "incident": inc.model_dump(),
-        "investigation": (
-            {
-                "investigation_id": matching_state.investigation_id,
-                "is_completed": matching_state.is_completed,
-                "stop_reason": matching_state.stop_reason,
-                "current_step": matching_state.current_step,
-                "target_mode": matching_state.incident.target_mode,
-                "data_source": matching_state.incident.data_source,
-                "hypotheses": [h.model_dump() for h in matching_state.hypothesis_set.hypotheses],
-                "action_history": [a.model_dump() for a in matching_state.action_history],
-                "evidence_store": {k: v.model_dump() for k, v in matching_state.evidence_store.items()},
-                "budget": {
-                    "tool_calls_used": matching_state.current_step,
-                    "tool_calls_max": matching_state.budget_max_tool_calls,
-                    "time_seconds_used": round(time.time() - matching_state.start_time, 2),
-                    "time_seconds_max": matching_state.budget_max_seconds
-                }
-            }
-            if matching_state else None
-        ),
-        "report": matching_report.model_dump() if matching_report else None,
-        "outcome": matching_outcome
-    }
 
 @app.post("/api/investigate/{incident_id}")
-def trigger_investigation(incident_id: str):
+def trigger_investigation(incident_id: str, who: str = Depends(require_api_key)):
+    """Legacy synchronous run (blocks until diagnosis/approval). Prefer POST /api/v1/investigations."""
     inc = incidents_db.get(incident_id)
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
+    rt = get_runtime()
+    inv_id = rt.service.create(inc)
+    rec = rt.service.run(inv_id)
+    _sync_status(inc, rec)
+    return _legacy_payload(rec)
 
-    inc.status = IncidentStatus.INVESTIGATING
-    agent_view = inc.to_agent_view()
-
-    state = investigator.run_investigation(agent_view)
-    investigations_db[state.investigation_id] = state
-
-    report = verifier.generate_incident_report(state)
-    reports_db[inc.incident_id] = report
-
-    inc.status = IncidentStatus.ROOT_CAUSE_PROPOSED
-
-    return {
-        "investigation_id": state.investigation_id,
-        "incident_id": inc.incident_id,
-        "target_mode": inc.target_mode,
-        "data_source": inc.data_source,
-        "is_completed": state.is_completed,
-        "stop_reason": state.stop_reason,
-        "steps_taken": state.current_step,
-        "hypotheses": [h.model_dump() for h in state.hypothesis_set.hypotheses],
-        "action_history": [a.model_dump() for a in state.action_history],
-        "evidence_store": {k: v.model_dump() for k, v in state.evidence_store.items()},
-        "budget": {
-            "tool_calls_used": state.current_step,
-            "tool_calls_max": state.budget_max_tool_calls,
-            "time_seconds_used": round(time.time() - state.start_time, 2),
-            "time_seconds_max": state.budget_max_seconds
-        },
-        "top_hypothesis": state.final_root_cause_hypothesis.model_dump() if state.final_root_cause_hypothesis else None,
-        "report": report.model_dump()
-    }
 
 class RemediationRequest(BaseModel):
     incident_id: str
-    action_type: str
-    target_service: str
+    approval_id: Optional[str] = None
+    action_hash: Optional[str] = None
+    approver: str = "console-operator"
+    action_type: Optional[str] = None
+    target_service: Optional[str] = None
     parameters: Dict[str, Any] = {}
     rationale: str = ""
 
+
 @app.post("/api/remediate")
-def execute_remediation(req: RemediationRequest):
-    inc = incidents_db.get(req.incident_id)
-    if not inc:
+def execute_remediation(req: RemediationRequest, who: str = Depends(require_api_key)):
+    """Approves the investigation's pending action and runs it. The action executed is always the one the
+    agent proposed and the approval hash covers; a caller cannot substitute a different action here."""
+    if req.incident_id not in incidents_db:
         raise HTTPException(status_code=404, detail="Incident not found")
+    rec = _latest_investigation(req.incident_id)
+    if rec is None or rec.phase != Phase.AWAITING_APPROVAL:
+        return JSONResponse(status_code=409, content={"status": "BLOCKED", "policy_code": "NO_PENDING_APPROVAL",
+                                                      "error": "no investigation is awaiting approval for this incident", "is_recovered": False})
+    if not req.approval_id or not req.action_hash:
+        return JSONResponse(status_code=403, content={"status": "BLOCKED", "policy_code": "APPROVAL_REQUIRED",
+                                                      "error": "approval_id and action_hash of the pending proposal are required",
+                                                      "pending": {"approval_id": rec.approval_id, "action_hash": rec.action_hash},
+                                                      "is_recovered": False})
+    rt = get_runtime()
+    try:
+        rt.service.decide(rec.investigation_id, req.approval_id, req.action_hash, True, f"{req.approver} ({who})")
+    except PermissionError as e:
+        return JSONResponse(status_code=403, content={"status": "BLOCKED", "policy_code": "APPROVAL_MISMATCH", "error": str(e), "is_recovered": False})
+    rec = rt.service.run(rec.investigation_id)
+    _sync_status(incidents_db[req.incident_id], rec)
+    recovered = rec.phase == Phase.RESOLVED
+    return {"status": "SUCCESS" if rec.phase in (Phase.RESOLVED, Phase.ROLLED_BACK) else "BLOCKED",
+            "incident_status": rec.phase.value, "is_recovered": recovered, "escalation_reason": rec.escalation_reason,
+            "outcome": rec.outcome}
 
-    # Early rejection for UNKNOWN / unverified targets against dynamic topology
-    valid_services = get_current_topology_services()
-    if not req.target_service or req.target_service == "UNKNOWN" or req.target_service not in valid_services:
-        inc.status = IncidentStatus.ESCALATED
-        return {
-            "status": "BLOCKED",
-            "policy_code": "DENIED_UNKNOWN_SERVICE",
-            "rejection_reason": f"Target service '{req.target_service}' not recognized in active microservice topology",
-            "error": f"Remediation blocked: Target service '{req.target_service}' is UNKNOWN or not in active topology",
-            "is_recovered": False
-        }
-
-
-    proposal = RemediationProposal(
-        incident_id=req.incident_id,
-        action_type=RemediationActionType(req.action_type),
-        target_service=req.target_service,
-        parameters=req.parameters,
-        rationale=req.rationale or f"Automated bounded remediation for {req.target_service}"
-    )
-
-    inc.status = IncidentStatus.REMEDIATION_PENDING
-    if hasattr(outcome_verifier, "capture_metrics_snapshot"):
-        pre_metrics = outcome_verifier.capture_metrics_snapshot(req.target_service)
-    else:
-        pre_metrics = outcome_verifier.query_live_metrics_snapshot(req.target_service)
-
-    exec_res = remediation_executor.execute_remediation(proposal)
-
-    if exec_res.status.value != "SUCCESS":
-        inc.status = IncidentStatus.ESCALATED
-        return {
-            "status": "BLOCKED",
-            "policy_code": "EXECUTION_REJECTED",
-            "rejection_reason": exec_res.error_message,
-            "error": exec_res.error_message,
-            "is_recovered": False
-        }
-
-    inc.status = IncidentStatus.REMEDIATION_EXECUTED
-    if hasattr(outcome_verifier, "verify_live_remediation_outcome"):
-        outcome = outcome_verifier.verify_live_remediation_outcome(
-            proposal=proposal,
-            pre_metrics=pre_metrics,
-            incident=inc,
-            executor_reversal_fn=getattr(remediation_executor, "trigger_reversal", None)
-        )
-    else:
-        outcome = outcome_verifier.verify_remediation_outcome(
-            proposal=proposal,
-            pre_metrics=pre_metrics,
-            incident=inc,
-            test_traffic_count=10
-        )
-
-    outcomes_db[inc.incident_id] = outcome.model_dump()
-
-    return {
-        "status": "SUCCESS",
-        "incident_status": inc.status.value,
-        "outcome": outcome.model_dump()
-    }
 
 @app.post("/api/alerts/webhook", response_model=AlertIngestionResult)
-def receive_alertmanager_webhook(
-    payload: AlertmanagerPayload,
-    authorization: Optional[str] = Header(None),
-    x_alertmanager_secret: Optional[str] = Header(None, alias="X-Alertmanager-Secret"),
-    secret: Optional[str] = None,
-    token: Optional[str] = None
-):
-    settings = get_settings()
-
-    # 1. Webhook Authentication & Shared Secret Verification
-    if settings.ALERTMANAGER_WEBHOOK_SECRET:
-        expected_secret = settings.ALERTMANAGER_WEBHOOK_SECRET.strip()
-        auth_header = (authorization or "").strip()
-        
-        token_match = False
-        if x_alertmanager_secret and hmac.compare_digest(x_alertmanager_secret.strip(), expected_secret):
-            token_match = True
-        elif auth_header.startswith("Bearer ") and hmac.compare_digest(auth_header[7:].strip(), expected_secret):
-            token_match = True
-        elif auth_header.startswith("Basic "):
+def receive_alertmanager_webhook(payload: AlertmanagerPayload, authorization: Optional[str] = Header(None),
+                                 x_alertmanager_secret: Optional[str] = Header(None, alias="X-Alertmanager-Secret"),
+                                 secret: Optional[str] = None, token: Optional[str] = None):
+    s = get_settings()
+    if s.ALERTMANAGER_WEBHOOK_SECRET:
+        expected = s.ALERTMANAGER_WEBHOOK_SECRET.strip()
+        auth = (authorization or "").strip()
+        candidates = [x_alertmanager_secret, auth[7:] if auth.startswith("Bearer ") else None, secret, token]
+        if auth.startswith("Basic "):
             try:
-                decoded = base64.b64decode(auth_header[6:].strip()).decode("utf-8")
-                parts = decoded.split(":", 1)
-                if any(hmac.compare_digest(p, expected_secret) for p in parts if p):
-                    token_match = True
-            except Exception:
-                pass
-        elif secret and hmac.compare_digest(secret.strip(), expected_secret):
-            token_match = True
-        elif token and hmac.compare_digest(token.strip(), expected_secret):
-            token_match = True
-
-        if not token_match:
-            raise HTTPException(
-                status_code=401,
-                detail="Unauthorized: Invalid or missing Alertmanager webhook authentication secret"
-            )
-
-    created_ids = []
-    investigations_started = []
-    duplicates = 0
-    errors = []
-
+                candidates += base64.b64decode(auth[6:].strip()).decode("utf-8").split(":", 1)
+            except (ValueError, UnicodeDecodeError):
+                pass  # malformed Basic header simply doesn't match
+        if not any(c and hmac.compare_digest(c.strip(), expected) for c in candidates):
+            raise HTTPException(status_code=401, detail="Unauthorized: Invalid or missing Alertmanager webhook authentication secret")
+    rt = get_runtime()
+    created, started, duplicates, errors = [], [], 0, []
     for alert in payload.alerts:
         if alert.status.lower() != "firing":
             continue
-
         try:
             inc = AlertNormalizer.normalize_alertmanager_alert(alert)
-            # Deduplication: check if active incident already exists on this service
-            existing = [i for i in incidents_db.values() if i.service == inc.service and i.status in [IncidentStatus.DETECTED, IncidentStatus.INVESTIGATING]]
-            if existing:
+            active = [i for i in incidents_db.values() if i.service == inc.service and i.status in ACTIVE_STATUSES]
+            if active:
                 duplicates += 1
                 continue
-
             incidents_db[inc.incident_id] = inc
-            created_ids.append(inc.incident_id)
-
-            if settings.AUTO_START_INVESTIGATION_ON_ALERT:
-                # Run active investigation
-                inv_state = investigator.start_investigation(inc.to_agent_view())
-                inc.status = IncidentStatus.INVESTIGATING
-                while not inv_state.is_completed:
-                    investigator.step(inv_state)
-
-                investigations_db[inc.incident_id] = inv_state
-                investigations_started.append(inc.incident_id)
-
-                report = verifier.generate_incident_report(inv_state)
-                reports_db[inc.incident_id] = report
-
-                # If root cause is unknown or confidence < threshold -> dispatch escalation
-                if report.root_cause_decision.is_unknown or report.root_cause_decision.confidence < 0.70:
-                    brief = global_escalation_dispatcher.build_brief(
-                        incident=inc,
-                        investigation_state=inv_state,
-                        incident_report=report,
-                        reason=f"Automated root cause diagnostic confidence ({report.root_cause_decision.confidence*100:.1f}%) is insufficient or unproven"
-                    )
+            rt.store.save_incident(inc.incident_id, inc.to_agent_view().model_dump(mode="json"))
+            created.append(inc.incident_id)
+            if s.AUTO_START_INVESTIGATION_ON_ALERT:
+                inv_id = rt.service.create(inc, idempotency_key=f"alert:{alert.fingerprint}" if getattr(alert, "fingerprint", None) else None)
+                rec = rt.service.run(inv_id)
+                _sync_status(inc, rec)
+                started.append(inc.incident_id)
+                if rec.phase in (Phase.INSUFFICIENT_EVIDENCE, Phase.ESCALATED, Phase.ROLLED_BACK, Phase.FAILED):
+                    reason = rec.escalation_reason or (rec.report.root_cause_decision.description if rec.report else rec.phase.value)
+                    brief = global_escalation_dispatcher.build_brief(incident=inc, investigation_state=rec.state,
+                                                                     incident_report=rec.report, reason=reason)
                     global_escalation_dispatcher.dispatch_escalation(brief, incident=inc)
-
-                elif report.recommended_proposal:
-                    # Check pre-authorized autonomous execution eligibility
-                    is_auto, auto_reason = policy_engine.evaluate_auto_execution_eligibility(
-                        proposal=report.recommended_proposal,
-                        decision=report.root_cause_decision,
-                        incident=inc
-                    )
-
-                    if is_auto:
-                        auto_proposal = report.recommended_proposal.model_copy()
-                        auto_proposal.authorization_mode = ExecutionAuthorizationMode.PRE_AUTHORIZED_AUTO
-                        inc.status = IncidentStatus.REMEDIATION_PENDING
-
-                        if hasattr(outcome_verifier, "capture_metrics_snapshot"):
-                            pre_metrics = outcome_verifier.capture_metrics_snapshot(inc.service)
-                        else:
-                            pre_metrics = outcome_verifier.query_live_metrics_snapshot(inc.service)
-
-                        exec_res = remediation_executor.execute_remediation(auto_proposal)
-
-                        if exec_res.status.value == "SUCCESS":
-                            inc.status = IncidentStatus.REMEDIATION_EXECUTED
-                            if hasattr(outcome_verifier, "verify_live_remediation_outcome"):
-                                outcome = outcome_verifier.verify_live_remediation_outcome(
-                                    proposal=auto_proposal,
-                                    pre_metrics=pre_metrics,
-                                    incident=inc,
-                                    executor_reversal_fn=getattr(remediation_executor, "trigger_reversal", None)
-                                )
-                            else:
-                                outcome = outcome_verifier.verify_remediation_outcome(
-                                    proposal=auto_proposal,
-                                    pre_metrics=pre_metrics,
-                                    incident=inc,
-                                    test_traffic_count=10
-                                )
-
-                            outcomes_db[inc.incident_id] = outcome.model_dump()
-
-                            if not outcome.is_recovered:
-                                brief = global_escalation_dispatcher.build_brief(
-                                    incident=inc,
-                                    investigation_state=inv_state,
-                                    incident_report=report,
-                                    reason=f"Pre-authorized auto-remediation failed live verification: {outcome.verification_summary}"
-                                )
-                                global_escalation_dispatcher.dispatch_escalation(brief, incident=inc)
-                        else:
-                            inc.status = IncidentStatus.ESCALATED
-                            brief = global_escalation_dispatcher.build_brief(
-                                incident=inc,
-                                investigation_state=inv_state,
-                                incident_report=report,
-                                reason=f"Pre-authorized execution rejected: {exec_res.error_message}"
-                            )
-                            global_escalation_dispatcher.dispatch_escalation(brief, incident=inc)
-                    else:
-                        # Stays in proposed state for manual human confirmation modal
-                        inc.status = IncidentStatus.ROOT_CAUSE_PROPOSED
-
-        except Exception as exc:
+        except Exception as exc:  # per-alert failure is reported in the response, the batch continues
+            log.exception("alert ingestion failed")
             errors.append(str(exc))
+    return AlertIngestionResult(status="PROCESSED", total_alerts_received=len(payload.alerts), incidents_created=created,
+                                investigations_started=started, duplicates_skipped=duplicates, errors=errors)
 
-    return AlertIngestionResult(
-        status="PROCESSED",
-        total_alerts_received=len(payload.alerts),
-        incidents_created=created_ids,
-        investigations_started=investigations_started,
-        duplicates_skipped=duplicates,
-        errors=errors
-    )
 
 @app.get("/api/escalations")
 def list_escalations():
-    return {
-        "escalations": [b.model_dump() for b in global_escalation_dispatcher.active_escalations.values()]
-    }
+    return {"escalations": [b.model_dump() for b in global_escalation_dispatcher.active_escalations.values()]}
+
 
 @app.get("/api/escalations/{incident_id}")
 def get_escalation(incident_id: str):
@@ -466,244 +317,93 @@ def get_escalation(incident_id: str):
         raise HTTPException(status_code=404, detail="Escalation brief not found for this incident")
     return brief.model_dump()
 
+
 @app.get("/api/benchmark/summary")
 def get_benchmark_summary():
-    import pathlib, json, time
+    """Latest recorded v3 evaluation run. Nothing is precomputed or hardcoded: no run -> NOT_EVALUATED."""
+    runs = [r for r in get_runtime().store.list_eval_runs(20) if r["status"] == "COMPLETED"]
+    if not runs:
+        return {"status": "NOT_EVALUATED", "benchmarks": {}, "ablations": {},
+                "note": "no evaluation has been run on this instance; POST /api/v1/evaluations or run scripts/run_eval.py --db"}
+    r = runs[0]
+    return {"status": "EVALUATED", "run_id": r["run_id"], "evaluated_at": r["finished_at"],
+            "benchmarks": (r["summary"] or {}).get("metrics", {}), "ablations": {}, "meta": (r["summary"] or {}).get("meta")}
 
-    docs_dir = pathlib.Path("docs/results")
-    bench_file = docs_dir / "benchmark_comparison.json"
-    ablation_file = docs_dir / "ablation_table.json"
-    manifest_file = pathlib.Path("benchmark_manifest.json")
-
-    manifest_meta = {
-        "version": "2.0.0-frozen",
-        "total_scenarios_count": 47,
-        "manifest_status": "FROZEN",
-        "validation_status": "VALIDATED",
-        "test_suite_status": "95/95 PASSING",
-        "partitions": {
-            "general_microservice": 25,
-            "held_out_compositional": 10,
-            "payment_domain": 6,
-            "adversarial": 6
-        }
-    }
-
-    if manifest_file.exists():
-        try:
-            m_data = json.loads(manifest_file.read_text(encoding="utf-8"))
-            manifest_meta["version"] = m_data.get("version", manifest_meta["version"])
-            manifest_meta["total_scenarios_count"] = m_data.get("total_scenarios_count", 47)
-            if "partitions" in m_data:
-                manifest_meta["partitions"] = {k: v.get("count", 0) for k, v in m_data["partitions"].items()}
-        except Exception:
-            pass
-
-    # If pre-computed validated results exist, return them immediately (<1ms)
-    if bench_file.exists() and ablation_file.exists():
-        try:
-            bench_data = json.loads(bench_file.read_text(encoding="utf-8"))
-            ablation_data = json.loads(ablation_file.read_text(encoding="utf-8"))
-            return {
-                "status": "VALIDATED",
-                "is_precomputed": True,
-                "manifest": manifest_meta,
-                "benchmarks": bench_data,
-                "ablations": ablation_data
-            }
-        except Exception as e:
-            pass
-
-    # Otherwise execute benchmark runner once and persist
-    runner = BenchmarkRunner(cluster)
-    bench_results = runner.evaluate_all_systems(ALL_SCENARIOS)
-    ablation_runner = AblationExperimentRunner(cluster)
-    ablation_results = ablation_runner.run_all_ablations(ALL_SCENARIOS, budget_tool_calls=8)
-
-    bench_data = {k: v.model_dump() for k, v in bench_results.items()}
-    ablation_data = {k: v.model_dump() for k, v in ablation_results.ablation_scores.items()}
-
-    docs_dir.mkdir(parents=True, exist_ok=True)
-    bench_file.write_text(json.dumps(bench_data, indent=2), encoding="utf-8")
-    ablation_file.write_text(json.dumps(ablation_data, indent=2), encoding="utf-8")
-
-    return {
-        "status": "VALIDATED",
-        "is_precomputed": False,
-        "manifest": manifest_meta,
-        "benchmarks": bench_data,
-        "ablations": ablation_data
-    }
 
 @app.post("/api/benchmark/run")
-def run_benchmark_suite():
-    import pathlib, json, time
+def run_benchmark_suite(who: str = Depends(require_api_key)):
+    from backend.api.v1 import EvaluationCreate, start_evaluation
+    return start_evaluation(EvaluationCreate(), who)
 
-    t0 = time.perf_counter()
-    runner = BenchmarkRunner(cluster)
-    bench_results = runner.evaluate_all_systems(ALL_SCENARIOS)
-    ablation_runner = AblationExperimentRunner(cluster)
-    ablation_results = ablation_runner.run_all_ablations(ALL_SCENARIOS, budget_tool_calls=8)
-    duration_ms = (time.perf_counter() - t0) * 1000.0
-
-    bench_data = {k: v.model_dump() for k, v in bench_results.items()}
-    ablation_data = {k: v.model_dump() for k, v in ablation_results.ablation_scores.items()}
-
-    # Update persisted files
-    docs_dir = pathlib.Path("docs/results")
-    docs_dir.mkdir(parents=True, exist_ok=True)
-    (docs_dir / "benchmark_comparison.json").write_text(json.dumps(bench_data, indent=2), encoding="utf-8")
-    (docs_dir / "ablation_table.json").write_text(json.dumps(ablation_data, indent=2), encoding="utf-8")
-
-    return {
-        "status": "FRESH_RUN",
-        "duration_ms": duration_ms,
-        "executed_at": time.time(),
-        "benchmarks": bench_data,
-        "ablations": ablation_data
-    }
 
 @app.get("/api/benchmark/llm")
 def get_llm_benchmark_summary():
-    import pathlib, json
-    docs_dir = pathlib.Path("docs/results")
-    llm_bench_file = docs_dir / "llm_benchmark_comparison.json"
-    if llm_bench_file.exists():
-        try:
-            data = json.loads(llm_bench_file.read_text(encoding="utf-8"))
-            return {
-                "status": "VALIDATED",
-                "is_precomputed": True,
-                "llm_benchmarks": data
-            }
-        except Exception:
-            pass
+    runs = get_runtime().store.list_eval_runs(100)
+    latest: Dict[str, Any] = {}
+    for r in runs:
+        key = (r["config"].get("model") or {}).get("backend", "unknown")
+        latest.setdefault(key, {"run_id": r["run_id"], "status": r["status"], "summary": r["summary"]})
+    return {"status": "EVALUATED" if latest else "NOT_EVALUATED", "llm_benchmarks": latest}
 
-    from benchmark.evaluators.llm_benchmark import LLMBenchmarkRunner
-    runner = LLMBenchmarkRunner(cluster)
-    reports = runner.run_multi_backend_comparison(ALL_SCENARIOS)
-    data = {k: v.model_dump() for k, v in reports.items()}
-
-    docs_dir.mkdir(parents=True, exist_ok=True)
-    llm_bench_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
-
-    return {
-        "status": "VALIDATED",
-        "is_precomputed": False,
-        "llm_benchmarks": data
-    }
 
 @app.get("/api/topology")
 def get_topology():
     topo = get_current_topology()
-    nodes = []
-    service_map = cluster.get_service_map() if cluster else {}
-    for node in topo.nodes.values():
-        sid = node.service_id
-        svc_obj = service_map.get(sid)
-        has_fault = False
-        if svc_obj and hasattr(svc_obj, "fault_injector") and len(svc_obj.fault_injector.get_active_faults()) > 0:
-            has_fault = True
-        node_data = node.to_dict()
-        node_data["has_fault"] = has_fault
-        node_data["status"] = "FAULT" if has_fault else ("DEGRADED" if not node.has_metrics and topo.discovery_mode == "docker" else "HEALTHY")
-        nodes.append(node_data)
-    return {"nodes": nodes}
+    return {"nodes": [{**n.to_dict(), "status": "DEGRADED" if (not n.has_metrics and topo.discovery_mode == "docker") else "UNKNOWN"}
+                      for n in topo.nodes.values()]}
+
 
 @app.get("/api/topology/scrape-config")
 def get_topology_scrape_config():
-    """Returns the auto-generated Prometheus YAML scrape configuration for discovered nodes."""
     topo = get_current_topology()
-    return {
-        "discovery_mode": topo.discovery_mode,
-        "scrape_config_yaml": topo.generate_prometheus_scrape_config()
-    }
+    return {"discovery_mode": topo.discovery_mode, "scrape_config_yaml": topo.generate_prometheus_scrape_config()}
+
 
 class LoadComposeRequest(BaseModel):
     compose_file: str
 
+
 @app.post("/api/topology/load-compose")
-def load_compose_manifest_endpoint(req: LoadComposeRequest):
-    """Loads and activates an external project's topology from a docker-compose.yml manifest."""
-    from pathlib import Path
+def load_compose_manifest_endpoint(req: LoadComposeRequest, who: str = Depends(require_api_key)):
     from discovery.registry import load_compose_topology
     p = Path(req.compose_file)
-    if not p.is_file():
-        raise HTTPException(status_code=404, detail=f"Compose manifest '{req.compose_file}' not found")
+    if p.suffix.lower() not in (".yml", ".yaml") or not p.is_file():
+        raise HTTPException(status_code=404, detail="compose manifest not found (must be an existing .yml/.yaml file)")
     topo = load_compose_topology(p)
-    if cluster:
-        for sid in topo.nodes.keys():
-            cluster.register_service(sid)
-    return {
-        "status": "SUCCESS",
-        "discovery_mode": topo.discovery_mode,
-        "services": list(topo.nodes.keys()),
-        "nodes": [n.to_dict() for n in topo.nodes.values()]
-    }
+    for sid in topo.nodes.keys():
+        get_runtime().cluster.register_service(sid)
+    return {"status": "SUCCESS", "discovery_mode": topo.discovery_mode, "services": list(topo.nodes.keys()),
+            "nodes": [n.to_dict() for n in topo.nodes.values()]}
 
-import json
-
-from fastapi.responses import Response
-
-@app.get("/api/render-sync")
-def render_sync():
-    time.sleep(0.8)
-    png_bytes = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=")
-    return Response(content=png_bytes, media_type="image/png")
-
-from fastapi.responses import StreamingResponse
 
 @app.get("/api/investigate/stream/{incident_id}")
 async def stream_investigation(incident_id: str):
+    """Legacy SSE: starts an investigation and relays its persisted events, then a COMPLETE event."""
     inc = incidents_db.get(incident_id)
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
+    import asyncio
+    rt = get_runtime()
+    inv_id = rt.service.create(inc)
+    rt.service.submit(inv_id)
 
-    inc.status = IncidentStatus.INVESTIGATING
-    agent_view = inc.to_agent_view()
-    state = investigator.start_investigation(agent_view)
+    async def gen():
+        yield f"data: {json.dumps({'event': 'START', 'investigation_id': inv_id, 'incident_id': incident_id})}\n\n"
+        seq = 0
+        while True:
+            for e in rt.store.list_events(inv_id, seq, 200):
+                seq = e["seq"]
+                yield f"data: {json.dumps({'event': 'STEP', 'type': e['type'], 'payload': e['payload']}, default=str)}\n\n"
+            rec = rt.service.load(inv_id)
+            if rec.phase in TERMINAL or rec.phase == Phase.AWAITING_APPROVAL:
+                if not rt.store.list_events(inv_id, seq, 1):
+                    yield f"data: {json.dumps({'event': 'COMPLETE', **_legacy_payload(rec)}, default=str)}\n\n"
+                    return
+            await asyncio.sleep(0.2)
 
-    def event_generator():
-        start_payload = json.dumps({
-            "event": "START",
-            "investigation_id": state.investigation_id,
-            "incident_id": inc.incident_id,
-            "target_mode": inc.target_mode,
-            "data_source": inc.data_source,
-            "hypotheses": [h.model_dump() for h in state.hypothesis_set.hypotheses]
-        })
-        yield f"data: {start_payload}\n\n"
+    return StreamingResponse(gen(), media_type="text/event-stream")
 
-        while not state.is_completed:
-            investigator.step(state)
-            last_action = state.action_history[-1].model_dump() if state.action_history else None
-            step_payload = json.dumps({"event": "STEP", "current_step": state.current_step, "last_action": last_action, "hypotheses": [h.model_dump() for h in state.hypothesis_set.hypotheses], "budget": {"tool_calls_used": state.current_step, "tool_calls_max": state.budget_max_tool_calls}})
-            yield f"data: {step_payload}\n\n"
-            time.sleep(0.05)
-
-        investigations_db[state.investigation_id] = state
-        report = verifier.generate_incident_report(state)
-        reports_db[inc.incident_id] = report
-        inc.status = IncidentStatus.ROOT_CAUSE_PROPOSED
-
-        complete_payload = json.dumps({
-            "event": "COMPLETE",
-            "incident_id": inc.incident_id,
-            "target_mode": inc.target_mode,
-            "data_source": inc.data_source,
-            "stop_reason": state.stop_reason,
-            "report": report.model_dump(),
-            "evidence_store": {k: v.model_dump() for k, v in state.evidence_store.items()}
-        })
-        yield f"data: {complete_payload}\n\n"
-
-    return StreamingResponse(event_generator(), media_type="text/event-stream")
-
-
-from pathlib import Path
-from fastapi.staticfiles import StaticFiles
 
 _frontend_path = Path(__file__).resolve().parent.parent.parent / "frontend"
 if _frontend_path.exists():
     app.mount("/", StaticFiles(directory=str(_frontend_path), html=True), name="frontend")
-

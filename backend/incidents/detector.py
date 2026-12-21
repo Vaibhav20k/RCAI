@@ -32,15 +32,19 @@ class IncidentDetector:
                 continue
 
             error_rate = stats.get("error_rate", 0.0)
-            active_faults = stats.get("active_faults", 0.0)
-            
-            # Anomaly condition: Error rate violation or explicit active fault presence
-            if error_rate > self.error_rate_threshold or active_faults > 0:
+            # Telemetry-only anomaly rules (the simulator's fault table is never consulted)
+            anomalies = [n for n, bad in [
+                ("error rate", error_rate > self.error_rate_threshold),
+                ("p95 latency", stats.get("p95_latency_ms", 0.0) >= 150.0),
+                ("CPU per request", stats.get("cpu_ms_per_request", 0.0) >= 20.0),
+                ("DB query latency", stats.get("db_query_mean_ms", 0.0) >= 40.0),
+                ("queue depth", (stats.get("queue_depth") or 0.0) >= 1000.0)] if bad]
+            if anomalies:
                 severity = IncidentSeverity.CRITICAL if error_rate > 0.5 else IncidentSeverity.HIGH
                 symptom = (
                     f"Elevated error rate {error_rate*100:.1f}% on {service_name}"
                     if error_rate > 0
-                    else f"Active telemetry anomaly detected on {service_name}"
+                    else f"Telemetry anomaly on {service_name}: {', '.join(anomalies)}"
                 )
                 
                 now = time.time()

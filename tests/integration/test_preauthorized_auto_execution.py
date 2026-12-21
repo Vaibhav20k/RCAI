@@ -4,7 +4,7 @@ import os
 import pytest
 from unittest.mock import patch, MagicMock
 from starlette.testclient import TestClient
-from backend.api.app import app, incidents_db, investigations_db, reports_db, outcomes_db
+from backend.api.app import app, incidents_db
 from backend.config import reset_settings, get_settings
 from agent.policies.models import (
     RemediationProposal,
@@ -23,16 +23,10 @@ from observability.deployments.store import global_deployment_store
 def clean_runtime():
     reset_settings()
     incidents_db.clear()
-    investigations_db.clear()
-    reports_db.clear()
-    outcomes_db.clear()
     global_escalation_dispatcher.active_escalations.clear()
     global_deployment_store.reset()
     yield
     incidents_db.clear()
-    investigations_db.clear()
-    reports_db.clear()
-    outcomes_db.clear()
     global_escalation_dispatcher.active_escalations.clear()
     global_deployment_store.reset()
     reset_settings()
@@ -232,28 +226,14 @@ def test_auto_execution_end_to_end_alert_webhook_flow():
         records = global_deployment_store.get_service_history("order-service")
         assert len(records) > 0
 
-def test_human_approved_remediation_audit_tracking():
+def test_remediation_without_investigation_or_approval_is_blocked():
+    """v3: /api/remediate no longer executes caller-chosen actions. Without a pending, hash-bound approval it is refused.
+    (The old test asserted that this request executed optimize_db_index directly.)"""
     client = TestClient(app)
-
-    # Create an active incident in REMEDIATION_PENDING
-    inc = Incident(
-        scenario_id="sc_01",
-        service="order-service",
-        symptom="High 5xx error rate",
-        status=IncidentStatus.ROOT_CAUSE_PROPOSED
-    )
+    inc = Incident(scenario_id="sc_01", service="order-service", symptom="High 5xx error rate",
+                   status=IncidentStatus.ROOT_CAUSE_PROPOSED)
     incidents_db[inc.incident_id] = inc
-
-    req_payload = {
-        "incident_id": inc.incident_id,
-        "action_type": "optimize_db_index",
-        "target_service": "order-service",
-        "parameters": {},
-        "rationale": "Manual SRE approved index fix"
-    }
-
-    resp = client.post("/api/remediate", json=req_payload)
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["status"] == "SUCCESS"
-    assert data["incident_status"] == "RESOLVED"
+    resp = client.post("/api/remediate", json={"incident_id": inc.incident_id, "action_type": "optimize_db_index",
+                                               "target_service": "order-service", "parameters": {}})
+    assert resp.status_code in (403, 409)
+    assert resp.json()["status"] == "BLOCKED"

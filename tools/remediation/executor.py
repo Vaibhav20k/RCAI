@@ -8,6 +8,22 @@ from simulator.services.runner import InProcessCluster
 from observability.deployments.store import global_deployment_store, DeploymentRecord
 from observability.models import NormalizedEvidence, EvidenceSource, EvidenceType
 
+from simulator.faults.models import FaultType
+
+CURES = {
+    RemediationActionType.ROLLBACK_VERSION: {FaultType.BAD_DEPLOYMENT},
+    RemediationActionType.ROLLBACK_DEPLOY: {FaultType.BAD_DEPLOYMENT},
+    RemediationActionType.TOGGLE_FEATURE_FLAG: {FaultType.BAD_DEPLOYMENT},
+    RemediationActionType.OPTIMIZE_DB_INDEX: {FaultType.DATABASE_REGRESSION},
+    RemediationActionType.RESTART_SERVICE: {FaultType.RESOURCE_SATURATION, FaultType.DATABASE_REGRESSION},
+    RemediationActionType.RESTART_WORKERS: {FaultType.RESOURCE_SATURATION, FaultType.QUEUE_BACKLOG, FaultType.DATABASE_REGRESSION},
+    RemediationActionType.CIRCUIT_BREAKER: {FaultType.DEPENDENCY_LATENCY},
+    RemediationActionType.SCALE_WORKERS: {FaultType.QUEUE_BACKLOG, FaultType.RESOURCE_SATURATION},
+    RemediationActionType.SCALE_REPLICAS: {FaultType.QUEUE_BACKLOG, FaultType.RESOURCE_SATURATION},
+    RemediationActionType.FLUSH_CACHE: set(),
+}
+
+
 class BoundedRemediationExecutor:
     def __init__(self, cluster: InProcessCluster, policy_engine: Optional[PolicyEngine] = None):
         self.cluster = cluster
@@ -45,13 +61,21 @@ class BoundedRemediationExecutor:
             )
 
         action = proposal.action_type
+        # Simulated effect: an action only cures the fault types it would cure in reality, so a wrong
+        # remediation leaves the system degraded and post-verification catches it.
+        target = service_obj
+        if action == RemediationActionType.CIRCUIT_BREAKER:
+            target = self.cluster.get_service_map().get("dependency-service") or service_obj
+        elif action in (RemediationActionType.SCALE_WORKERS, RemediationActionType.SCALE_REPLICAS) and \
+                not any(f.fault_type in CURES[action] for f in service_obj.fault_injector.get_active_faults()):
+            target = self.cluster.get_service_map().get("worker-service") or service_obj
+        for f in target.fault_injector.get_active_faults():
+            if f.fault_type in CURES.get(action, set()):
+                target.fault_injector.set_fault(f.model_copy(update={"enabled": False}))
+
         if action in [RemediationActionType.ROLLBACK_VERSION, RemediationActionType.ROLLBACK_DEPLOY]:
-            # Revert deployment to previous version and clear fault
             target_version = proposal.parameters.get("target_version", "1.0.0")
             service_obj.version = target_version
-            service_obj.fault_injector.clear_faults()
-            
-            # Record rollback deployment in store
             global_deployment_store.record_deployment(
                 DeploymentRecord(
                     deployment_id=f"rollback_{proposal.target_service}_{int(time.time())}",
@@ -61,34 +85,6 @@ class BoundedRemediationExecutor:
                     change_description=f"Automated rollback for incident {proposal.incident_id}"
                 )
             )
-
-        elif action == RemediationActionType.OPTIMIZE_DB_INDEX:
-            # Clear database regression fault
-            service_obj.fault_injector.clear_faults()
-
-        elif action in [RemediationActionType.RESTART_WORKERS, RemediationActionType.RESTART_SERVICE]:
-            # Clear CPU spinlock/resource saturation fault
-            service_obj.fault_injector.clear_faults()
-
-        elif action == RemediationActionType.CIRCUIT_BREAKER:
-            # Clear downstream dependency latency fault
-            dep_service = self.cluster.get_service_map().get("dependency-service")
-            if dep_service:
-                dep_service.fault_injector.clear_faults()
-
-        elif action in [RemediationActionType.SCALE_WORKERS, RemediationActionType.SCALE_REPLICAS]:
-            # Clear queue worker backlog
-            worker_service = self.cluster.get_service_map().get("worker-service")
-            if worker_service:
-                worker_service.fault_injector.clear_faults()
-
-        elif action == RemediationActionType.FLUSH_CACHE:
-            # Clear cache corruption or memory contention
-            service_obj.fault_injector.clear_faults()
-
-        elif action == RemediationActionType.TOGGLE_FEATURE_FLAG:
-            # Toggle feature flag and clear fault
-            service_obj.fault_injector.clear_faults()
 
         self.policy_engine.record_execution(proposal)
         duration_ms = (time.perf_counter() - t0) * 1000.0

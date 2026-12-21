@@ -20,7 +20,7 @@ def test_normalized_evidence_schema_and_provenance():
     assert ev.evidence_id.startswith("ev_")
     assert ev.source == EvidenceSource.METRICS
     assert ev.provenance.collector == "MetricsCollector"
-    assert len(ev.provenance.hash_signature) == 16
+    assert len(ev.provenance.hash_signature) == 64 and ev.verify_integrity()
     assert ev.reliability == 0.99
     assert ev.data["error_rate"] == 0.18
 

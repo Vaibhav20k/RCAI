@@ -36,7 +36,7 @@ class WorkerService(BaseService):
         def push_item(item: QueueItem):
             with self._queue_lock:
                 self.queue.append(item)
-                self.queue_depth_gauge.labels(queue_name="default").set(len(self.queue))
+                self.queue_depth_gauge.labels(queue_name="default").set(len(self.queue) + self.fault_injector.queue_backlog())
             return {"status": "QUEUED", "task_id": item.task_id, "depth": len(self.queue)}
 
         @self.app.get("/api/v1/queue/status")
@@ -44,7 +44,8 @@ class WorkerService(BaseService):
             with self._queue_lock:
                 return {
                     "service": self.service_name,
-                    "queue_depth": len(self.queue),
+                    # a stalled consumer (queue fault) leaves a backlog the real broker would report
+                    "queue_depth": len(self.queue) + self.fault_injector.queue_backlog(),
                     "is_processing": self._running
                 }
 

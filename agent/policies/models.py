@@ -42,6 +42,8 @@ class RemediationProposal(BaseModel):
     rationale: str
     authorization_mode: ExecutionAuthorizationMode = ExecutionAuthorizationMode.HUMAN_APPROVED
     proposed_at: float = Field(default_factory=time.time)
+    investigation_id: Optional[str] = None
+    approval_id: Optional[str] = None  # checked server-side against the approvals table, never trusted alone
 
 class PolicyCheckResult(BaseModel):
     is_allowed: bool

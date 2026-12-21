@@ -27,7 +27,7 @@ def test_all_scenarios_execute_reproducibly(cluster):
             scenario_id=scenario.scenario_id,
             known_ground_truth=scenario.ground_truth
         )
-        assert len(incidents) > 0
+        assert len(incidents) > 0, (scenario.scenario_id, {s: metrics_collector.calculate_service_health_stats(s) for s in cluster.get_service_map()})
         
         # Verify Agent view contains zero ground truth
         agent_view = incidents[0].to_agent_view()

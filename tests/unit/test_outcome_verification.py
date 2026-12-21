@@ -10,7 +10,8 @@ from agent.verification.outcome import RemediationOutcomeVerifier
 @pytest.fixture
 def test_env():
     c = InProcessCluster()
-    executor = BoundedRemediationExecutor(c)
+    from agent.policies.engine import PolicyEngine
+    executor = BoundedRemediationExecutor(c, PolicyEngine(approval_checker=lambda p: True))  # approval verified upstream
     verifier = RemediationOutcomeVerifier(c)
     yield c, executor, verifier
     c.clear_all_faults()

@@ -74,10 +74,13 @@ def test_inspect_deployment_history_and_compare_versions(cluster_and_tools):
 def test_query_db_metrics_tool(cluster_and_tools):
     cluster, tools = cluster_and_tools
     db_tool = tools.get_tool("query_db_metrics")
-    
+    # no DB queries yet: the tool says so instead of reporting a fabricated "normal"
+    assert db_tool.execute(service="order-service").status == ToolExecutionStatus.NO_EVIDENCE_FOUND
+    from simulator.traffic.generator import TrafficGenerator
+    TrafficGenerator(client=cluster.gateway_client, seed=7).generate_batch(count=10)
     res = db_tool.execute(service="order-service")
     assert res.status == ToolExecutionStatus.SUCCESS
-    assert len(res.evidence) == 1
+    assert any(e.data.get("metric") == "db_query_mean_ms" for e in res.evidence)
 
 def test_inspect_service_and_dependency_health_tools(cluster_and_tools):
     cluster, tools = cluster_and_tools

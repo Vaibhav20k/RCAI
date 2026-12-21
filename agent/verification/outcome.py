@@ -9,6 +9,9 @@ from simulator.traffic.generator import TrafficGenerator
 from observability.metrics.collector import MetricsCollector
 from backend.config import get_settings
 
+RECOVERY_MAX_P95_MS = 150.0  # healthy simulator p95 is ~50 ms end-to-end; faults push it past 200 ms
+
+
 class OutcomeVerificationResult(BaseModel):
     incident_id: str
     proposal_id: str
@@ -124,10 +127,20 @@ class RemediationOutcomeVerifier:
         post_metrics["post_traffic_error_rate"] = traffic_stats.error_rate
         post_metrics["post_traffic_p95_ms"] = traffic_stats.p95_latency_ms
 
+        # Judged only from telemetry (never the simulator's fault table): errors, latency, backlog.
+        queue_depth = None
+        svc_obj = self.cluster.get_service_map().get(service) if hasattr(self.cluster, "get_service_map") else None
+        if svc_obj is not None and hasattr(svc_obj, "app"):
+            from starlette.testclient import TestClient
+            q = TestClient(svc_obj.app).get("/api/v1/queue/status")
+            if q.status_code == 200:
+                queue_depth = q.json().get("queue_depth")
+        post_metrics["queue_depth"] = queue_depth
         is_recovered = (
             post_metrics.get("is_healthy", False) is True
-            and post_metrics.get("active_faults", 0.0) == 0.0
             and traffic_stats.error_rate <= 0.05
+            and traffic_stats.p95_latency_ms <= RECOVERY_MAX_P95_MS
+            and (queue_depth is None or queue_depth < 1000)
         )
 
         if is_recovered:

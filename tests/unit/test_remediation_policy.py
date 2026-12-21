@@ -10,7 +10,7 @@ from tools.base import ToolExecutionStatus
 @pytest.fixture
 def cluster_and_executor():
     c = InProcessCluster()
-    pol = PolicyEngine()
+    pol = PolicyEngine(approval_checker=lambda p: True)  # models an approval already verified by the approval store
     executor = BoundedRemediationExecutor(c, pol)
     yield c, pol, executor
     c.clear_all_faults()
@@ -90,7 +90,9 @@ def test_high_risk_action_requires_human_approval(cluster_and_executor):
         risk_level=RemediationRiskLevel.CRITICAL,
         rationale="Critical infrastructure worker restart"
     )
-    res = executor.execute_remediation(proposal)
+    from agent.policies.engine import PolicyEngine as _PE
+    from tools.remediation.executor import BoundedRemediationExecutor as _BRE
+    res = _BRE(cluster, _PE()).execute_remediation(proposal)  # no approval checker: nothing can be verified
     assert res.status == ToolExecutionStatus.PERMISSION_DENIED
     assert "approval token" in res.error_message.lower()
 def test_unknown_target_cannot_execute(cluster_and_executor):
@@ -166,3 +168,15 @@ def test_unreachable_target_service_denied_by_policy(cluster_and_executor):
     finally:
         reset_active_topology()
 
+
+
+def test_remediation_without_verified_approval_is_denied():
+    from simulator.services.runner import InProcessCluster
+    from tools.remediation.executor import BoundedRemediationExecutor
+    from agent.policies.engine import PolicyEngine
+    from agent.policies.models import RemediationProposal, RemediationActionType
+    from tools.base import ToolExecutionStatus
+    ex = BoundedRemediationExecutor(InProcessCluster(), PolicyEngine())
+    res = ex.execute_remediation(RemediationProposal(incident_id="i", action_type=RemediationActionType.RESTART_SERVICE,
+                                                     target_service="order-service", rationale="no approval"))
+    assert res.status == ToolExecutionStatus.PERMISSION_DENIED

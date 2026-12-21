@@ -92,12 +92,17 @@ class InspectServiceHealthTool(BaseTool):
             data = resp.json()
             is_up = (resp.status_code == 200 and data.get("status") == "UP")
             status_text = "UP" if is_up else "DEGRADED"
-            
+            queue_depth = None
+            q = client.get("/api/v1/queue/status")
+            if q.status_code == 200:
+                queue_depth = q.json().get("queue_depth")
+            qtxt = f", queue_depth={queue_depth}" if queue_depth is not None else ""
+
             ev = NormalizedEvidence.create(
                 source=EvidenceSource.METRICS,
                 evidence_type=EvidenceType.METRIC_SERIES,
-                summary=f"Service health on {service}: status={resp.status_code} ({status_text})",
-                data={"status_code": resp.status_code, "health_payload": data, "is_up": is_up},
+                summary=f"Service health on {service}: status={resp.status_code} ({status_text}){qtxt}",
+                data={"status_code": resp.status_code, "health_payload": data, "is_up": is_up, "queue_depth": queue_depth},
                 query=f"inspect_service_health(service={service})",
                 collector="ServiceHealthClient",
                 reliability=1.0
@@ -144,16 +149,21 @@ class InspectDependencyHealthTool(BaseTool):
             )
 
         try:
-            resp = self._cluster.dep_client.get("/api/v1/bank/status")
+            probes = []
+            for _ in range(3):  # a few probes; a self-reported "HEALTHY" body says nothing about latency
+                p0 = time.perf_counter()
+                resp = self._cluster.dep_client.get("/api/v1/bank/status")
+                probes.append((time.perf_counter() - p0) * 1000.0)
             duration_ms = (time.perf_counter() - t0) * 1000.0
             data = resp.json() if resp.status_code == 200 else {"status": "UNHEALTHY"}
+            data = {**data, "service": "dependency-service", "probe_latency_ms": round(max(probes), 2)}
             status_text = data.get("status", "UNKNOWN")
-            
+
             ev = NormalizedEvidence.create(
                 source=EvidenceSource.METRICS,
                 evidence_type=EvidenceType.METRIC_SERIES,
-                summary=f"Dependency status for Bank Gateway: {status_text}",
-                data={"status_code": resp.status_code, "data": data},
+                summary=f"Dependency dependency-service probe: status={status_text}, worst of 3 probes {data['probe_latency_ms']} ms",
+                data={"status_code": resp.status_code, "data": data, "dependency_service": "dependency-service"},
                 query="inspect_dependency_health()",
                 collector="DependencyClient",
                 reliability=0.95

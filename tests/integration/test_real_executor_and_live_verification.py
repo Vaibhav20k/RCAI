@@ -128,7 +128,7 @@ def test_webhook_executor_with_hmac_signature():
         assert len(call_headers["X-Remediation-Signature"]) == 64 # SHA256 hex string
 
 def test_live_infrastructure_executor_enforces_policy_gate():
-    policy_engine = PolicyEngine()
+    policy_engine = PolicyEngine(approval_checker=lambda p: True)  # models an approval already verified by the approval store
     executor = LiveInfrastructureExecutor(policy_engine=policy_engine, target_mode="kubernetes")
 
     # 1. Unknown service target rejected by policy before K8s execution
@@ -261,7 +261,7 @@ def test_underlying_executor_subprocess_failure_returns_error_and_blocks():
         mock_proc.stderr = "error: timed out waiting for the condition on deployments/order-service"
         mock_run.return_value = mock_proc
 
-        executor = LiveInfrastructureExecutor(k8s_client=k8s, target_mode="kubernetes")
+        executor = LiveInfrastructureExecutor(k8s_client=k8s, target_mode="kubernetes", policy_engine=PolicyEngine(approval_checker=lambda p: True))
         proposal = RemediationProposal(
             incident_id="inc_k8s_fail",
             action_type=RemediationActionType.RESTART_SERVICE,
@@ -320,7 +320,7 @@ def test_reversal_failure_lands_in_terminal_escalated_state_without_looping():
         assert "reversal_error" in outcome.verification_summary or "Live Verification FAILED" in outcome.verification_summary
 
 def test_reversal_policy_gating_blocks_unknown_service():
-    policy_engine = PolicyEngine()
+    policy_engine = PolicyEngine(approval_checker=lambda p: True)  # models an approval already verified by the approval store
     executor = LiveInfrastructureExecutor(policy_engine=policy_engine, target_mode="kubernetes")
 
     p_unknown = RemediationProposal(
@@ -336,7 +336,7 @@ def test_reversal_policy_gating_blocks_unknown_service():
     assert "not recognized in microservice topology" in rev_res["rejection_reason"]
 
 def test_reversal_policy_gating_prevents_duplicate_reversal_execution():
-    policy_engine = PolicyEngine()
+    policy_engine = PolicyEngine(approval_checker=lambda p: True)  # models an approval already verified by the approval store
     executor = LiveInfrastructureExecutor(policy_engine=policy_engine, target_mode="kubernetes")
 
     with patch.object(executor.k8s_client, "trigger_reversal", return_value={"reversal": "rollout_undo", "status": "OK"}):
@@ -360,7 +360,7 @@ def test_reversal_policy_gating_prevents_duplicate_reversal_execution():
         assert "has already been executed" in res2["rejection_reason"]
 
 def test_reversal_emits_provenanced_evidence_and_records_deployment_audit():
-    policy_engine = PolicyEngine()
+    policy_engine = PolicyEngine(approval_checker=lambda p: True)  # models an approval already verified by the approval store
     executor = LiveInfrastructureExecutor(policy_engine=policy_engine, target_mode="docker")
 
     with patch.object(executor.docker_client, "trigger_reversal", return_value={"reversal": "docker_noop", "status": "COMPLETED"}):

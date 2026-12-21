@@ -40,6 +40,9 @@ services:
       - LLM_BACKEND=${LLM_BACKEND:-rule_based}
       - PROMETHEUS_URL=${PROMETHEUS_URL:-http://rcai-prometheus:9090}
       - PORT=8000
+      - RCAI_DB_PATH=/app/data/rcai.db
+      # set this for any deployment reachable from other machines
+      - RCAI_API_KEY=${RCAI_API_KEY:-}
 
     volumes:
       # ========================================================================
@@ -50,13 +53,16 @@ services:
       #   2. Inspect container network IPs and published ports.
       #   3. Parse compose labels ('com.docker.compose.service').
       #
-      # SECURITY GUARANTEE:
-      # The ':ro' (read-only) flag is MANDATORY. It cryptographically and
-      # structurally prevents RCAI from creating, modifying, starting, stopping,
-      # executing into, or deleting any containers on the host Docker daemon.
+      # SECURITY NOTE (corrected in v3): ':ro' only stops the container from
+      # replacing the socket file. It does NOT limit the Docker API: any process
+      # that can reach this socket can start, stop or exec into containers.
+      # RCAI's own code only issues read requests, but treat this mount as
+      # host-root-equivalent. For untrusted environments put a filtering proxy
+      # (e.g. a docker-socket-proxy allowing only GET /containers) in front.
       # ========================================================================
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - rcai_prometheus_data:/etc/rcai/prometheus
+      - rcai_data:/app/data
     networks:
       - default
 
@@ -84,3 +90,4 @@ services:
 
 volumes:
   rcai_prometheus_data:
+  rcai_data:

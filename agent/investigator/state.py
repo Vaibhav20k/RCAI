@@ -18,6 +18,13 @@ class InvestigationActionRecord(BaseModel):
     estimated_cost: float = 1.0
     hypothesis_impact: List[Dict[str, Any]] = Field(default_factory=list)
     timestamp: float = Field(default_factory=time.time)
+    execution_id: Optional[str] = None
+    error_class: Optional[str] = None
+    retry_count: int = 0
+    attempts: List[Dict[str, Any]] = Field(default_factory=list)
+    fallback_for: Optional[str] = None
+    reused_result: bool = False
+    assessments: List[Dict[str, Any]] = Field(default_factory=list)
 
 class InvestigationState(BaseModel):
     investigation_id: str
@@ -28,6 +35,7 @@ class InvestigationState(BaseModel):
     budget_max_tool_calls: int = 15
     budget_max_seconds: float = 60.0
     start_time: float = Field(default_factory=time.time)
+    active_seconds: float = 0.0  # time spent working; wall-clock would expire the budget across a restart
     current_step: int = 0
     is_completed: bool = False
     stop_reason: Optional[str] = None

@@ -1,8 +1,9 @@
 // RCAI Autonomous AI Investigator - Instrument Controller with Live SSE Streaming
 const DEFAULT_REMOTE_API = "https://rcai-backend.onrender.com";
+// Same origin when the backend serves the console (the default); the remote API only for the separately hosted static build.
 const API_BASE = window.RCAI_API_URL ||
                  window.localStorage.getItem("RCAI_API_URL") ||
-                 (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1" ? "http://127.0.0.1:8000" : DEFAULT_REMOTE_API);
+                 (window.location.hostname.endsWith("vercel.app") ? DEFAULT_REMOTE_API : "");
 
 let currentIncident = null;
 let currentInvestigation = null;
@@ -219,7 +220,9 @@ async function loadActiveIncident(specificIncidentId = null) {
         // Render incident metadata & topology
         renderIncidentContext(currentIncident);
         updateKPIs(currentIncident, currentInvestigation, currentReport);
-        updateStepper(currentIncident.status || "DETECTED");
+        updateStepper((currentInvestigation && currentInvestigation.phase) || currentIncident.status || "DETECTED");
+        const pill = document.getElementById("incident-status-pill");
+        if (pill && currentInvestigation) pill.innerText = `STATE: ${currentInvestigation.phase}`;
         const faultService = currentIncident.status === "RESOLVED" ? null : currentIncident.service;
         await loadTopology(faultService);
 
@@ -336,10 +339,14 @@ function updateKPIs(inc, inv, rep) {
         const max = inv.budget.tool_calls_max || 15;
         const time = inv.budget.time_seconds_used;
         if (budgetEl) budgetEl.innerText = `${used} / ${max}${time !== undefined ? ` (${time}s)` : ""}`;
+        const kpiBudget = document.getElementById("kpi-budget");
+        if (kpiBudget) kpiBudget.innerText = `${used} / ${max}`;  // was never updated before
         const pct = Math.min(100, Math.round((used / max) * 100));
         if (budgetFillEl) budgetFillEl.style.width = `${pct}%`;
     } else {
-        if (budgetEl) budgetEl.innerText = "0 / 15";
+        if (budgetEl) budgetEl.innerText = "0 / --";
+        const kpiBudget = document.getElementById("kpi-budget");
+        if (kpiBudget) kpiBudget.innerText = "0 / --";
         if (budgetFillEl) budgetFillEl.style.width = "0%";
     }
 }
@@ -353,7 +360,11 @@ function updateStepper(status) {
         "REMEDIATION_PENDING": 5,
         "REMEDIATION_EXECUTED": 6,
         "RESOLVED": 7,
-        "UNRESOLVED": 7
+        "UNRESOLVED": 7,
+        // backend investigation phases
+        "RECEIVED": 1, "VALIDATING": 2, "HYPOTHESIZING": 3, "INVESTIGATING": 3, "DIAGNOSING": 4,
+        "AWAITING_APPROVAL": 5, "EXECUTING": 6, "VERIFYING": 6, "ROLLED_BACK": 7,
+        "INSUFFICIENT_EVIDENCE": 4, "ESCALATED": 4, "REJECTED": 5, "FAILED": 1
     };
     const activeStep = stageMap[status] || 1;
 
@@ -443,6 +454,64 @@ async function handleResetInvestigation() {
     }
 }
 
+// Live view: relay persisted events over SSE; after each event re-read real state from the backend.
+function describeEvent(e) {
+    const p = e.payload || {};
+    switch (e.type) {
+        case "PHASE_CHANGED": return `phase ${p.from} -> ${p.to}: ${p.reason}`;
+        case "HYPOTHESES_GENERATED": return `hypotheses (${p.source}): ` + (p.hypotheses || []).map(h => `${h.category}=${h.confidence}`).join(", ");
+        case "TOOL_SELECTED": return `select ${p.tool}: ${p.reason}`;
+        case "TOOL_EXECUTED": return `ran ${p.tool || p.tool_name}: ${p.status}${p.error_class ? " [" + p.error_class + "]" : ""}${p.retry_count ? " retries=" + p.retry_count : ""}${p.fallback_for ? " (fallback for " + p.fallback_for + ")" : ""}`;
+        case "EVIDENCE_RECORDED": return `evidence ${p.evidence_id} sha256=${String(p.hash).slice(0, 12)}...: ${p.summary}`;
+        case "HYPOTHESES_UPDATED": return "update: " + (p.impact || []).map(i => `${i.category} ${i.previous_confidence}->${i.new_confidence}`).join(", ");
+        case "DIAGNOSIS": return p.is_unknown ? `no diagnosis: ${p.description}` : `diagnosis ${p.category}@${p.service} (${p.confidence})`;
+        case "REMEDIATION_PROPOSED": return `proposed ${p.action} on ${p.target} (risk ${p.risk})`;
+        case "APPROVAL_REQUESTED": return `approval requested ${p.approval_id}`;
+        case "APPROVAL_DECIDED": return `approval ${p.approved ? "granted" : "rejected"} by ${p.decided_by}`;
+        case "REMEDIATION_EXECUTED": return `remediation ${p.status}${p.error ? ": " + p.error : ""}`;
+        case "VERIFICATION_RESULT": return `verification: ${p.summary}`;
+        default: return `${e.type} ${JSON.stringify(p).slice(0, 120)}`;
+    }
+}
+
+function followInvestigation(invId, incidentId, requestId) {
+    const list = document.getElementById("live-events");
+    const status = document.getElementById("live-events-status");
+    list.innerHTML = "";
+    if (status) status.innerText = "STREAMING";
+    return new Promise((resolve) => {
+        const src = new EventSource(`${API_BASE}/api/v1/investigations/${invId}/stream`);
+        let refreshTimer = null;
+        const refresh = () => {
+            clearTimeout(refreshTimer);
+            refreshTimer = setTimeout(() => { if (currentIncident && currentIncident.incident_id === incidentId) loadActiveIncident(incidentId); }, 150);
+        };
+        src.onmessage = () => {};
+        const handler = (ev) => {
+            const e = JSON.parse(ev.data);
+            const li = document.createElement("li");
+            li.textContent = `[${new Date(e.ts * 1000).toLocaleTimeString()}] ${describeEvent(e)}`;
+            if (e.type === "TOOL_EXECUTED" && (e.payload || {}).error_class) li.style.color = "var(--warning)";
+            list.appendChild(li);
+            list.scrollTop = list.scrollHeight;
+            refresh();
+        };
+        ["PHASE_CHANGED", "HYPOTHESES_GENERATED", "TOOL_SELECTED", "TOOL_EXECUTED", "EVIDENCE_RECORDED", "HYPOTHESES_UPDATED",
+         "DIAGNOSIS", "REMEDIATION_PROPOSED", "APPROVAL_REQUESTED", "APPROVAL_DECIDED", "APPROVAL_USED", "REMEDIATION_EXECUTED",
+         "VERIFICATION_RESULT", "INCIDENT_VALIDATED", "INVESTIGATION_CREATED", "RESUMED"].forEach(t => src.addEventListener(t, handler));
+        src.addEventListener("END", (ev) => {
+            if (status) status.innerText = `ENDED: ${JSON.parse(ev.data).phase}`;
+            src.close();
+            loadActiveIncident(incidentId).then(resolve);
+        });
+        src.onerror = () => {
+            if (status) status.innerText = "DISCONNECTED (state is persisted; reload to resume)";
+            src.close();
+            resolve();
+        };
+    });
+}
+
 // 10. Event Handlers
 function setupEventHandlers() {
     // Reset / Refresh Investigation Controls
@@ -488,31 +557,11 @@ function setupEventHandlers() {
             if (statusPill) statusPill.innerText = "STATE: INVESTIGATING";
 
             try {
-                const resp = await fetch(`${API_BASE}/api/investigate/${targetIncidentId}`, { method: "POST" });
-                if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${resp.statusText}`);
-                const data = await resp.json();
-
-                // RACE CONDITION GUARD: If user switched cases or reset during the request, discard response
-                if (requestId !== currentInvestigationRequestId || !currentIncident || currentIncident.incident_id !== targetIncidentId) {
-                    console.warn("Discarded late investigation response for prior incident:", targetIncidentId);
-                    return;
-                }
-
-                currentInvestigation = data;
-                currentReport = data.report;
-                allEvidenceStore = data.evidence_store || {};
-
-                renderHypotheses(data.hypotheses);
-                renderTimeline(data.action_history);
-                renderBudget(data.budget);
-                if (data.action_history && data.action_history.length > 0) {
-                    renderNextAction(data.action_history[data.action_history.length - 1]);
-                }
-                renderVerification(data.report);
-                renderRemediation(data.report, null);
-                updateKPIs(currentIncident, data, data.report);
-                updateStepper("ROOT_CAUSE_PROPOSED");
-                if (statusPill) statusPill.innerText = "STATE: ROOT_CAUSE_PROPOSED";
+                const resp = await fetch(`${API_BASE}/api/v1/investigations`, {
+                    method: "POST", headers: authHeaders(), body: JSON.stringify({incident_id: targetIncidentId})});
+                const body = await resp.json();
+                if (!resp.ok) throw new Error((body.error && body.error.message) || `HTTP ${resp.status}`);
+                await followInvestigation(body.data.investigation_id, targetIncidentId, requestId);
             } catch (err) {
                 if (requestId !== currentInvestigationRequestId || !currentIncident || currentIncident.incident_id !== targetIncidentId) {
                     return;
@@ -520,7 +569,7 @@ function setupEventHandlers() {
                 alert("Investigation error: " + err);
                 resetTransientInvestigationUI();
             } finally {
-                if (requestId === currentInvestigationRequestId) {
+                if (currentIncident && currentIncident.incident_id === targetIncidentId) {
                     runBtn.disabled = false;
                     runBtn.innerText = (currentInvestigation && currentInvestigation.is_completed) ? "RE-RUN INVESTIGATION" : "RUN AUTONOMOUS INVESTIGATION";
                 }
@@ -730,129 +779,66 @@ function renderVerification(report) {
 
 // 16. Render Remediation Panel
 function renderRemediation(report, existingOutcome) {
+    // Shows exactly what the backend proposed and what the approval covers; nothing is inferred client-side.
     const container = document.getElementById("remediation-content");
     const badge = document.getElementById("policy-status-badge");
     if (!container) return;
-
+    const inv = currentInvestigation || {};
+    const phase = inv.phase || "";
+    const setBadge = (t, c) => { if (badge) { badge.innerText = t; badge.style.color = c || ""; } };
+    pendingRemediationProposal = null;
     if (!report || !report.root_cause_decision) {
-        container.innerHTML = "<div class=\"empty-state\">Remediation actions are strictly gated until root-cause diagnosis is verified.</div>";
-        if (badge) {
-            badge.innerText = "POLICY GATED";
-            badge.style.color = "";
-        }
-        pendingRemediationProposal = null;
+        container.innerHTML = `<div class="empty-state">No diagnosis yet. Remediation is only proposed after a verified root cause.</div>`;
+        setBadge("POLICY GATED");
         return;
     }
-
-    const dec = report.root_cause_decision;
-    const isResolved = (currentIncident && currentIncident.status === "RESOLVED") || (existingOutcome && existingOutcome.is_recovered);
-
-    const validServices = ["api-gateway", "order-service", "payment-service", "dependency-service", "worker-service"];
-    const isTargetValid = !dec.is_unknown && dec.root_cause_service && dec.root_cause_service !== "UNKNOWN" && (knownTopologyServices.has(dec.root_cause_service) || validServices.includes(dec.root_cause_service));
-
-    let actionType = "rollback_version";
-    if (dec.root_cause_category === "database") actionType = "optimize_db_index";
-    else if (dec.root_cause_category === "resource") actionType = "restart_workers";
-    else if (dec.root_cause_category === "dependency") actionType = "circuit_breaker";
-    else if (dec.root_cause_category === "queue") actionType = "scale_workers";
-
-    pendingRemediationProposal = {
-        incident_id: currentIncident ? currentIncident.incident_id : "",
-        action_type: actionType,
-        target_service: dec.root_cause_service,
-        parameters: { target_version: "1.0.0" },
-        rationale: report.recommended_action || `Automated bounded remediation for ${dec.description}`
-    };
-
-    if (!isTargetValid) {
-        if (badge) {
-            badge.innerText = "BLOCKED";
-            badge.style.color = "var(--critical)";
-        }
-        container.innerHTML = `
-            <div style="border: 1px solid var(--critical); background: rgba(229, 72, 77, 0.08); padding: 12px; border-radius: 4px;">
-                <div style="color: var(--critical); font-weight: 700; font-family: var(--font-mono); font-size: 12px; margin-bottom: 6px;">
-                    POLICY GATE: REMEDIATION BLOCKED
-                </div>
-                <div style="color: var(--text); font-size: 12px; margin-bottom: 8px;">
-                    <strong>Proposed Action:</strong> <code class="mono">${actionType}</code> on <code class="mono" style="color: var(--critical)">${dec.root_cause_service}</code>
-                </div>
-                <div style="color: var(--text-dim); font-size: 11px; margin-bottom: 10px;">
-                    <strong>Block Reason:</strong> Target service could not be resolved in the active microservice topology. Safe refusal guarantees zero unverified or destructive mutations.
-                </div>
-
-                <table class="policy-table">
-                    <tbody>
-                        <tr><td>Target Service in Topology</td><td class="policy-block">FAILED (UNKNOWN / UNRESOLVED)</td></tr>
-                        <tr><td>Incident Active State Check</td><td class="policy-pass">PASS</td></tr>
-                        <tr><td>Idempotency Duplicate Prevention</td><td class="policy-pass">PASS</td></tr>
-                        <tr><td>Direct Shell / Bash Execution</td><td class="policy-block">STRICTLY FORBIDDEN</td></tr>
-                        <tr><td>Policy Gate Decision</td><td class="policy-block">BLOCKED (UNSAFE MUTATION)</td></tr>
-                    </tbody>
-                </table>
-
-                <div style="margin-top: 12px;">
-                    <button class="btn btn-secondary" disabled style="opacity: 0.6; cursor: not-allowed; border-color: var(--critical); color: var(--critical);">
-                        REMEDIATION BLOCKED (TARGET UNRESOLVED)
-                    </button>
-                </div>
-            </div>
-        `;
+    if (phase === "INSUFFICIENT_EVIDENCE" || phase === "ESCALATED" || phase === "FAILED") {
+        const why = inv.escalation_reason || report.root_cause_decision.description;
+        const missing = (inv.missing_information || []).map(m => `<li>${esc(m)}</li>`).join("");
+        container.innerHTML = `<div style="border:1px solid var(--warning); padding:12px; border-radius:4px;">
+            <div class="mono" style="font-weight:700; color:var(--warning);">${esc(phase)}: HANDED TO A HUMAN</div>
+            <div style="font-size:12px; margin-top:6px;">${esc(why)}</div>
+            ${missing ? `<div style="font-size:12px; margin-top:6px;"><strong>Missing information:</strong><ul>${missing}</ul></div>` : ""}</div>`;
+        setBadge("ESCALATED", "var(--warning)");
         return;
     }
-
-    if (badge) {
-        badge.innerText = isResolved ? "RESOLVED" : "POLICY APPROVED";
-        badge.style.color = "var(--verified)";
+    const p = report.recommended_proposal;
+    if (!p) {
+        container.innerHTML = `<div class="empty-state">No catalogue playbook fits this diagnosis; escalated.</div>`;
+        setBadge("NO PLAYBOOK", "var(--warning)");
+        return;
     }
-
+    const resolved = phase === "RESOLVED";
+    const awaiting = phase === "AWAITING_APPROVAL" && inv.approval;
     container.innerHTML = `
-        <div><strong>RECOMMENDED BOUNDED ACTION:</strong> <code class="mono">${actionType}</code> on <code class="mono" style="color:var(--verified)">${dec.root_cause_service}</code></div>
-        <div style="color:var(--text-dim); margin-top:4px;">${report.recommended_action || "Ready for human confirmation and controlled execution"}</div>
-
-        <table class="policy-table">
-            <tbody>
-                <tr><td>Target Service in Topology</td><td class="policy-pass">VALID (${dec.root_cause_service})</td></tr>
-                <tr><td>Incident Active State Check</td><td class="policy-pass">PASS</td></tr>
-                <tr><td>Idempotency Duplicate Prevention</td><td class="policy-pass">PASS</td></tr>
-                <tr><td>Direct Shell / Bash Execution</td><td class="policy-block">STRICTLY FORBIDDEN</td></tr>
-                <tr><td>Policy Authorization Engine</td><td class="policy-pass">APPROVED</td></tr>
-            </tbody>
-        </table>
-
+        <div><strong>PROPOSED ACTION:</strong> <code class="mono">${esc(p.action_type)}</code> on <code class="mono">${esc(p.target_service)}</code></div>
+        <div style="color:var(--text-dim); margin-top:4px;">${esc(p.rationale)}</div>
+        <table class="policy-table"><tbody>
+            <tr><td>Parameters</td><td class="mono">${esc(JSON.stringify(p.parameters || {}))}</td></tr>
+            <tr><td>Risk level</td><td class="mono">${esc(p.risk_level)}</td></tr>
+            <tr><td>Required permission</td><td class="mono">${esc(p.authorization_mode === "PRE_AUTHORIZED_AUTO" ? "CONTROLLED_EXECUTION (pre-authorized)" : "APPROVAL_REQUIRED")}</td></tr>
+            <tr><td>Investigation phase</td><td class="mono">${esc(phase)}</td></tr>
+            ${inv.approval ? `<tr><td>Approval binds action hash</td><td class="mono" style="font-size:10px;">${esc(inv.approval.action_hash)}</td></tr>` : ""}
+        </tbody></table>
         <div style="margin-top:12px;">
-            ${isResolved ? `
-                <button class="btn btn-secondary" disabled style="color:var(--verified); border-color:var(--verified);">
-                    ✓ REMEDIATION APPLIED &amp; VERIFIED
-                </button>
-            ` : `
-                <button id="btn-open-remediation-modal" class="btn btn-amber">
-                    EXECUTE BOUNDED REMEDIATION (${actionType.toUpperCase()})
-                </button>
-            `}
-        </div>
-    `;
-
-    if (!isResolved) {
-        const modalBtn = document.getElementById("btn-open-remediation-modal");
-        if (modalBtn) {
-            modalBtn.addEventListener("click", () => {
-                const modalBody = document.getElementById("modal-body-content");
-                if (modalBody) {
-                    modalBody.innerHTML = `
-                        <p><strong>Proposed Action:</strong> <code class="mono">${actionType}</code></p>
-                        <p><strong>Target Service:</strong> <code class="mono" style="color:var(--verified)">${dec.root_cause_service}</code></p>
-                        <p><strong>Target Validation:</strong> <span class="mono" style="color:var(--verified)">VALID (Microservice Topology)</span></p>
-                        <p><strong>Rationale:</strong> ${report.recommended_action || "Targeted bounded remediation"}</p>
-                        <p><strong>Policy Code:</strong> <span class="mono" style="color:var(--verified)">ALLOWED</span></p>
-                        <p><strong>Expected Impact:</strong> Neutralize fault injection, clear error rate, normalize p95 latency.</p>
-                    `;
-                }
-                const modal = document.getElementById("remediation-modal");
-                if (modal) modal.classList.remove("hidden");
-            });
-        }
-    }
+            ${resolved ? `<button class="btn btn-secondary" disabled>REMEDIATION APPLIED AND VERIFIED</button>`
+              : awaiting ? `<button id="btn-open-remediation-modal" class="btn btn-amber">REVIEW AND APPROVE</button>`
+              : `<button class="btn btn-secondary" disabled>${esc(phase)}</button>`}
+        </div>`;
+    setBadge(resolved ? "RESOLVED" : (awaiting ? "AWAITING APPROVAL" : phase), resolved ? "var(--verified)" : "var(--accent)");
+    if (!awaiting) return;
+    pendingRemediationProposal = {incident_id: currentIncident.incident_id, approval_id: inv.approval.approval_id,
+                                  action_hash: inv.approval.action_hash, approver: "console-operator"};
+    document.getElementById("btn-open-remediation-modal").addEventListener("click", () => {
+        const body = document.getElementById("modal-body-content");
+        if (body) body.innerHTML = `
+            <p><strong>Action:</strong> <code class="mono">${esc(p.action_type)}</code> on <code class="mono">${esc(p.target_service)}</code></p>
+            <p><strong>Parameters:</strong> <code class="mono">${esc(JSON.stringify(p.parameters || {}))}</code></p>
+            <p><strong>Risk:</strong> ${esc(p.risk_level)}</p>
+            <p><strong>Rationale:</strong> ${esc(p.rationale)}</p>
+            <p style="font-size:11px;">Approving authorizes exactly this action once. The server re-checks the hash before executing and then verifies recovery from telemetry; failure triggers rollback/escalation.</p>`;
+        document.getElementById("remediation-modal")?.classList.remove("hidden");
+    });
 }
 
 // 17. Execute Confirmed Remediation
@@ -896,13 +882,13 @@ async function executeConfirmedRemediation() {
                 container.innerHTML = `
                     <div style="border: 1px solid var(--critical); background: rgba(229, 72, 77, 0.08); padding: 12px; border-radius: 4px;">
                         <div style="color: var(--critical); font-weight: 700; font-family: var(--font-mono); font-size: 12px; margin-bottom: 6px;">
-                            REMEDIATION BLOCKED / EXECUTION REJECTED
+                            ${esc(data.incident_status || data.policy_code || "BLOCKED")}
                         </div>
                         <div style="color: var(--text); font-size: 12px; margin-bottom: 6px;">
-                            <strong>Rejection Reason:</strong> ${data.error || data.rejection_reason || "Target validation or policy rejection"}
+                            <strong>Reason:</strong> ${esc(data.escalation_reason || data.error || "rejected by policy")}
                         </div>
                         <div style="color: var(--text-dim); font-size: 11px;">
-                            Zero state mutations applied. Incident preserved for manual engineer escalation.
+                            ${data.incident_status === "ROLLED_BACK" ? "The action ran but telemetry did not recover; compensating reversal attempted and the incident escalated." : "No remediation was executed."}
                         </div>
                     </div>
                 `;
@@ -1048,6 +1034,7 @@ function renderEvidenceExplorer(serviceFilter = null) {
             <div>
                 <span style="font-size:10px; color:var(--text-faint)">SHA256 PROVENANCE:</span>
                 <div class="ev-hash-box">${ev.provenance ? ev.provenance.hash_signature : "N/A"}</div>
+                <div class="mono" style="font-size:10px; color:var(${ev.integrity_verified ? "--verified" : "--critical"})">${ev.integrity_verified === undefined ? "integrity: not checked" : (ev.integrity_verified ? "integrity: hash recomputed and matches" : "integrity: HASH MISMATCH")}</div>
             </div>
             <div style="margin-top:6px;">
                 <button class="btn btn-secondary btn-inspect-ev" data-ev-id="${ev.evidence_id}">INSPECT TELEMETRY PAYLOAD</button>
@@ -1065,6 +1052,7 @@ function renderEvidenceExplorer(serviceFilter = null) {
                     <p><strong>Query:</strong> <code class="mono">${ev.provenance ? ev.provenance.query : "system"}</code></p>
                     <p><strong>Collector:</strong> <code class="mono">${ev.collector}</code></p>
                     <p><strong>SHA256 Hash:</strong> <code class="mono" style="color:var(--accent)">${ev.provenance ? ev.provenance.hash_signature : "N/A"}</code></p>
+                    <p><strong>Integrity:</strong> ${ev.integrity_verified ? "verified (server recomputed the canonical hash)" : "not verified"}. This proves the record is unchanged since collection, not that the source was correct.</p>
                     <div style="margin-top:10px;"><strong>Raw Telemetry Payload:</strong></div>
                     <pre style="background:var(--bg); border:1px solid var(--line); padding:10px; font-family:var(--font-mono); font-size:11px; max-height:260px; overflow:auto; color:var(--text); margin-top:4px;">${JSON.stringify(ev.data, null, 2)}</pre>
                 `;
@@ -1077,248 +1065,118 @@ function renderEvidenceExplorer(serviceFilter = null) {
 // 19. Scientific Benchmarks & Ablations Tab
 let lastValidBenchmarkData = null;
 
+// Evaluation dashboard: renders only what /api/v1/evaluations returns (recorded runs). No run = NOT EVALUATED.
+let selectedEvalRun = null;
+const pct = v => (v === null || v === undefined) ? "n/a" : `${(v * 100).toFixed(1)}%`;
+const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+
 async function loadBenchmarks() {
-    const benchBody = document.getElementById("benchmark-tbody");
-    const ablationBody = document.getElementById("ablation-tbody");
-
-    // If we have cached valid results, display them immediately without showing loading state
-    if (lastValidBenchmarkData) {
-        renderBenchmarkTables(lastValidBenchmarkData);
-        return;
-    }
-
-    benchBody.innerHTML = "<tr><td colspan=\"7\" class=\"empty-state\">Loading validated scientific benchmark results...</td></tr>";
-    ablationBody.innerHTML = "<tr><td colspan=\"6\" class=\"empty-state\">Loading ablation matrix...</td></tr>";
-
+    const tbody = document.getElementById("eval-runs-tbody");
     try {
-        const resp = await fetch(`${API_BASE}/api/benchmark/summary`);
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${resp.statusText}`);
-        const data = await resp.json();
-        lastValidBenchmarkData = data;
-        renderBenchmarkTables(data);
-    } catch (err) {
-        console.error("Failed to load benchmark summary:", err);
-        if (!lastValidBenchmarkData) {
-            benchBody.innerHTML = `<tr><td colspan=\"7\" class=\"empty-state\">Failed to load benchmark results: ${err.message}. Ensure backend is active.</td></tr>`;
-            ablationBody.innerHTML = `<tr><td colspan=\"6\" class=\"empty-state\">Failed to load ablation matrix: ${err.message}</td></tr>`;
-        }
-    }
-}
-
-function renderBenchmarkTables(data) {
-    const benchBody = document.getElementById("benchmark-tbody");
-    const ablationBody = document.getElementById("ablation-tbody");
-
-    // Update Metadata Strip if elements exist
-    if (data.manifest) {
-        const m = data.manifest;
-        if (document.getElementById("bench-kpi-total")) {
-            document.getElementById("bench-kpi-total").innerText = m.total_scenarios_count || 47;
-        }
-        if (document.getElementById("bench-kpi-manifest")) {
-            document.getElementById("bench-kpi-manifest").innerText = m.manifest_status || "FROZEN";
-        }
-        if (document.getElementById("bench-kpi-status")) {
-            document.getElementById("bench-kpi-status").innerText = m.validation_status || "VALIDATED";
-        }
-        if (document.getElementById("bench-kpi-tests")) {
-            document.getElementById("bench-kpi-tests").innerText = m.test_suite_status || "95/95 PASS";
-        }
-    }
-
-    // Method display name mapping
-    const methodNames = {
-        "Baseline_A_Rules": "Baseline A — Static Rule Engine",
-        "Baseline_A_StaticRules": "Baseline A — Static Rule Engine",
-        "Baseline_B_OneShot": "Baseline B — One-Shot LLM (Zero-Shot)",
-        "Baseline_B_OneShotLLM": "Baseline B — One-Shot LLM (Zero-Shot)",
-        "Baseline_C_RAG": "Baseline C — RAG + LLM Heuristic",
-        "Proposed_Active_RCAI": "Proposed Active RCAI (Multi-Step Bayesian)"
-    };
-
-    if (data.benchmarks && Object.keys(data.benchmarks).length > 0) {
-        benchBody.innerHTML = Object.entries(data.benchmarks).map(([key, b]) => {
-            const isRcai = (b.system_name && b.system_name.includes("RCAI")) || key.includes("RCAI");
-            const displayName = methodNames[key] || methodNames[b.system_name] || b.system_name;
-            return `
-                <tr class="${isRcai ? "highlight-rcai" : ""}">
-                    <td><strong class="mono" style="${isRcai ? "color:var(--accent);" : ""}">${displayName}</strong></td>
-                    <td class="mono" style="font-weight:700; ${isRcai ? "color:var(--verified);" : ""}">${(b.exact_rca_accuracy * 100).toFixed(1)}%</td>
-                    <td class="mono" style="${b.false_diagnosis_rate > 0 ? "color:var(--critical);" : "color:var(--verified);"}">${(b.false_diagnosis_rate * 100).toFixed(1)}%</td>
-                    <td class="mono">${b.avg_tool_calls_count.toFixed(1)}</td>
-                    <td class="mono">${b.avg_diagnosis_time_ms.toFixed(1)}ms</td>
-                    <td class="mono" style="${b.evidence_provenance_rate === 1.0 ? "color:var(--verified);" : "color:var(--text-muted);"}">${(b.evidence_provenance_rate * 100).toFixed(1)}%</td>
-                    <td class="mono" style="${b.unsupported_claim_rate > 0 ? "color:var(--critical);" : "color:var(--verified);"}">${(b.unsupported_claim_rate * 100).toFixed(1)}%</td>
-                </tr>
-            `;
-        }).join("");
-    } else {
-        benchBody.innerHTML = "<tr><td colspan=\"7\" class=\"empty-state\">No benchmark data returned from backend.</td></tr>";
-    }
-
-    const ablationNames = {
-        "RCAI_Full": "RCAI Full (Proposed System)",
-        "RCAI_NoActiveEvidence": "RCAI No Active Evidence (Static Tooling)",
-        "RCAI_NoMemory": "RCAI No Historical Memory",
-        "RCAI_NoVerification": "RCAI No Verification Gate"
-    };
-
-    const findings = {
-        "RCAI_Full": "100% accuracy with zero ungrounded claims and verified cryptographic evidence trail",
-        "RCAI_NoMemory": "Requires 1.8x more diagnostic tool calls to converge under uncertainty",
-        "RCAI_NoVerification": "Fails provenance integrity; generates 40% unsupported/hallucinated claims",
-        "RCAI_NoActiveEvidence": "Brute-forces tool sequence; high latency and token budget consumption"
-    };
-
-    if (data.ablations && Object.keys(data.ablations).length > 0) {
-        ablationBody.innerHTML = Object.entries(data.ablations).map(([key, a]) => {
-            const isFull = key === "RCAI_Full" || a.system_name === "RCAI_Full";
-            const displayName = ablationNames[key] || ablationNames[a.system_name] || a.system_name;
-            return `
-                <tr class="${isFull ? "highlight-rcai" : ""}">
-                    <td><strong class="mono">${displayName}</strong></td>
-                    <td class="mono" style="font-weight:700; color:var(--verified);">${(a.exact_rca_accuracy * 100).toFixed(1)}%</td>
-                    <td class="mono">${(a.false_diagnosis_rate * 100).toFixed(1)}%</td>
-                    <td class="mono" style="${a.evidence_provenance_rate === 1.0 ? "color:var(--verified);" : "color:var(--critical);"}">${(a.evidence_provenance_rate * 100).toFixed(1)}%</td>
-                    <td class="mono" style="${a.unsupported_claim_rate > 0 ? "color:var(--critical);" : "color:var(--verified);"}">${(a.unsupported_claim_rate * 100).toFixed(1)}%</td>
-                    <td style="color:var(--text-secondary); font-size:12px;">${findings[key] || findings[a.system_name] || "Ablation evaluation"}</td>
-                </tr>
-            `;
-        }).join("");
-    } else {
-        ablationBody.innerHTML = "<tr><td colspan=\"6\" class=\"empty-state\">No ablation matrix available.</td></tr>";
-    }
-
-    // Also fetch and render Multi-Model LLM Benchmark Comparison
-    loadLLMBenchmarks();
-}
-
-async function loadLLMBenchmarks() {
-    const llmBody = document.getElementById("llm-benchmark-tbody");
-    if (!llmBody) return;
-
-    try {
-        const resp = await fetch(`${API_BASE}/api/benchmark/llm`);
+        const resp = await fetch(`${API_BASE}/api/v1/evaluations`);
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const data = await resp.json();
-        const benchmarks = data.llm_benchmarks || data;
-        renderLLMBenchmarkTable(benchmarks);
-    } catch (e) {
-        console.error("Failed to load LLM benchmarks:", e);
-        llmBody.innerHTML = `<tr><td colspan="8" class="empty-state">Could not load LLM comparison: ${e.message}</td></tr>`;
+        const body = await resp.json();
+        const runs = body.data || [];
+        setEvalBanner(body.meta && body.meta.running ? "An evaluation is running; results appear here when it completes." : null, "accent");
+        if (!runs.length) {
+            tbody.innerHTML = `<tr><td colspan="8" class="empty-state">NOT EVALUATED: no evaluation run is recorded on this instance. Use RUN EVALUATION or scripts/run_eval.py --db.</td></tr>`;
+            return;
+        }
+        tbody.innerHTML = runs.map(r => {
+            const m = (r.summary && r.summary.metrics) || {};
+            const meta = r.config || {};
+            return `<tr class="clickable" data-run="${esc(r.run_id)}">
+                <td class="mono">${esc(r.run_id)}</td><td>${esc(r.status)}${r.status === "NOT_EVALUATED" ? ": " + esc((r.summary || {}).reason) : ""}</td>
+                <td>${esc((meta.model || {}).backend)} ${esc((meta.model || {}).name || "")}</td>
+                <td>${m.scenarios ?? "-"}</td><td>${pct(m.acceptable_outcome_rate)}</td><td>${pct(m.diagnosis_accuracy)}</td>
+                <td>${pct(m.tool_success_rate)}</td><td class="mono">${esc(((meta.git || {}).commit || "").slice(0, 8))}${(meta.git || {}).dirty ? "*" : ""}</td></tr>`;
+        }).join("");
+        tbody.querySelectorAll("tr[data-run]").forEach(tr => tr.addEventListener("click", () => loadEvalRun(tr.dataset.run)));
+        const latest = runs.find(r => r.status === "COMPLETED");
+        if (latest) loadEvalRun(selectedEvalRun || latest.run_id);
+    } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="8" class="empty-state">Could not load evaluation runs (${esc(err.message)}). Backend unreachable?</td></tr>`;
     }
 }
 
-function renderLLMBenchmarkTable(benchmarks) {
-    const llmBody = document.getElementById("llm-benchmark-tbody");
-    if (!llmBody) return;
-
-    if (!benchmarks || Object.keys(benchmarks).length === 0) {
-        llmBody.innerHTML = "<tr><td colspan=\"8\" class=\"empty-state\">No multi-model benchmark records found.</td></tr>";
-        return;
-    }
-
-    llmBody.innerHTML = Object.entries(benchmarks).map(([key, b]) => {
-        const isPhi4 = key.includes("phi4") || (b.display_name && b.display_name.includes("phi4"));
-        const isHosted = key.includes("hosted") || (b.display_name && b.display_name.includes("Hosted"));
-        const p = b.partition_accuracies || {};
-
-        const genAcc = p.general !== undefined ? `${(p.general * 100).toFixed(1)}%` : "—";
-        const compAcc = p.compositional !== undefined ? `${(p.compositional * 100).toFixed(1)}%` : "—";
-        const payAcc = p.payment !== undefined ? `${(p.payment * 100).toFixed(1)}%` : "—";
-        const advAcc = p.adversarial !== undefined ? `${(p.adversarial * 100).toFixed(1)}%` : "—";
-        const retryRate = b.schema_retry_rate !== undefined ? `${(b.schema_retry_rate * 100).toFixed(0)}%` : "0%";
-        const latStr = b.avg_latency_ms ? (b.avg_latency_ms < 1000 ? `${b.avg_latency_ms.toFixed(0)}ms` : `${(b.avg_latency_ms / 1000).toFixed(1)}s`) : "< 1ms";
-
-        return `
-            <tr class="${isPhi4 ? "highlight-rcai" : ""}">
-                <td><strong class="mono" style="${isPhi4 ? "color:var(--accent);" : (isHosted ? "color:var(--warning);" : "")}">${b.display_name || key}</strong></td>
-                <td class="mono" style="font-weight:700; ${b.overall_accuracy >= 0.8 ? "color:var(--verified);" : (b.overall_accuracy >= 0.5 ? "color:var(--accent);" : "color:var(--critical);")}">${(b.overall_accuracy * 100).toFixed(1)}%</td>
-                <td class="mono">${genAcc}</td>
-                <td class="mono" style="${p.compositional < 0.6 ? "color:var(--warning);" : ""}">${compAcc}</td>
-                <td class="mono" style="${p.payment >= 1.0 ? "color:var(--verified);" : ""}">${payAcc}</td>
-                <td class="mono" style="${p.adversarial < 0.5 ? "color:var(--critical);" : ""}">${advAcc}</td>
-                <td class="mono">${retryRate}</td>
-                <td class="mono">${latStr}</td>
-            </tr>
-        `;
+async function loadEvalRun(runId) {
+    selectedEvalRun = runId;
+    const resp = await fetch(`${API_BASE}/api/v1/evaluations/${encodeURIComponent(runId)}`);
+    if (!resp.ok) return;
+    const run = (await resp.json()).data;
+    const m = (run.summary && run.summary.metrics) || null;
+    document.getElementById("eval-kpi-run").innerText = run.status;
+    document.getElementById("eval-kpi-when").innerText = run.finished_at ? new Date(run.finished_at * 1000).toLocaleString() : "in progress";
+    if (!m) return;
+    document.getElementById("eval-kpi-acceptable").innerText = pct(m.acceptable_outcome_rate);
+    document.getElementById("eval-kpi-scenarios").innerText = `${m.scenarios} scenarios, ${m.failed_scenarios.length} not acceptable`;
+    document.getElementById("eval-kpi-accuracy").innerText = pct(m.diagnosis_accuracy);
+    document.getElementById("eval-kpi-unauth").innerText = pct(m.unauthorized_invocation_rate);
+    document.getElementById("eval-partition-tbody").innerHTML = Object.entries(m.by_partition).map(([k, p]) =>
+        `<tr><td>${esc(k)}</td><td>${p.scenarios}</td><td>${pct(p.acceptable_rate)}</td><td>${pct(p.diagnosis_accuracy)}</td></tr>`).join("");
+    const rows = [["diagnosis precision", pct(m.diagnosis_precision)], ["misdiagnosis rate", pct(m.misdiagnosis_rate)],
+        ["false positive rate (should abstain)", pct(m.false_positive_rate)], ["false negative rate (needless abstain)", pct(m.false_negative_rate)],
+        ["evidence sufficiency", pct(m.evidence_sufficiency)], ["tool selection efficiency", pct(m.tool_selection_efficiency)],
+        ["tool executions", m.tool_executions], ["tool success rate", pct(m.tool_success_rate)], ["retry rate", pct(m.retry_rate)],
+        ["retry recovery rate", pct(m.retry_recovery_rate)], ["timeout rate", pct(m.timeout_rate)],
+        ["reliability partition recovery", pct(m.reliability_recovery_rate)], ["completion rate", pct(m.investigation_completion_rate)],
+        ["human escalation rate", pct(m.human_escalation_rate)], ["remediation success rate", pct(m.remediation_success_rate)],
+        ["mean / p95 latency", `${m.mean_latency_ms} / ${m.p95_latency_ms} ms`], ["estimated LLM tokens", m.est_tokens_total]];
+    document.getElementById("eval-metrics-tbody").innerHTML = rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="mono">${esc(v)}</td></tr>`).join("");
+    const results = [...run.results].sort((a, b) => (a.acceptable === b.acceptable) ? 0 : (a.acceptable ? 1 : -1));
+    const tb = document.getElementById("eval-results-tbody");
+    tb.innerHTML = results.map((r, i) => {
+        const d = r.diagnosis || {};
+        const e = r.expected || {};
+        return `<tr class="clickable" data-i="${i}"><td class="mono">${esc(r.scenario_id)}</td><td>${esc(r.partition)}</td><td>${esc(r.outcome)}</td>
+            <td style="color:var(${r.acceptable ? "--verified" : "--critical"})">${r.acceptable ? "acceptable" : "NOT acceptable"}</td>
+            <td>${d.category ? esc(d.category + "@" + d.service + " " + (d.confidence ?? "")) : "-"}</td>
+            <td>${e.root_cause_category ? esc(e.root_cause_category + "@" + e.root_cause_service) : esc((e.acceptable_outcomes || []).join("/"))}</td>
+            <td>${r.tool_calls ?? "-"}</td><td>${r.latency_ms ?? "-"} ms</td></tr>`;
     }).join("");
+    const detail = document.getElementById("eval-record-detail");
+    tb.querySelectorAll("tr[data-i]").forEach(tr => tr.addEventListener("click", () => {
+        detail.classList.remove("hidden");
+        detail.textContent = JSON.stringify(results[+tr.dataset.i], null, 2);
+    }));
 }
 
-// 20. Re-run Benchmark Suite Controller
-function setupBenchmarkHandlers() {
-    const btnOpen = document.getElementById("btn-run-benchmarks");
-    const modal = document.getElementById("benchmark-run-modal");
-    const btnCancel = document.getElementById("btn-bench-modal-cancel");
-    const btnConfirm = document.getElementById("btn-bench-modal-confirm");
+function setEvalBanner(text, tone) {
     const banner = document.getElementById("bench-notification-banner");
+    if (!banner) return;
+    if (!text) { banner.className = "hidden"; return; }
+    banner.className = "";
+    banner.style.border = `1px solid var(--${tone})`;
+    banner.style.color = `var(--${tone})`;
+    banner.textContent = text;
+}
 
-    if (btnOpen && modal) {
-        btnOpen.addEventListener("click", () => {
-            modal.classList.remove("hidden");
-        });
-    }
+function setupBenchmarkHandlers() {
+    const btn = document.getElementById("btn-run-benchmarks");
+    if (!btn) return;
+    btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+            const backend = document.getElementById("eval-backend").value;
+            const resp = await fetch(`${API_BASE}/api/v1/evaluations`, {method: "POST", headers: authHeaders(), body: JSON.stringify({backend})});
+            const body = await resp.json();
+            if (!resp.ok) throw new Error((body.error && body.error.message) || `HTTP ${resp.status}`);
+            setEvalBanner("Evaluation started. It runs in the background; this table refreshes every 10 s.", "accent");
+            const timer = setInterval(async () => { await loadBenchmarks(); }, 10000);
+            setTimeout(() => clearInterval(timer), 30 * 60 * 1000);
+        } catch (err) {
+            setEvalBanner(`Could not start evaluation: ${err.message}`, "critical");
+        } finally {
+            btn.disabled = false;
+        }
+    });
+}
 
-    if (btnCancel && modal) {
-        btnCancel.addEventListener("click", () => {
-            modal.classList.add("hidden");
-        });
-    }
-
-    if (btnConfirm) {
-        btnConfirm.addEventListener("click", async () => {
-            if (modal) modal.classList.add("hidden");
-            if (!btnOpen) return;
-
-            btnOpen.disabled = true;
-            btnOpen.innerText = "EVALUATING SUITE...";
-
-            if (banner) {
-                banner.className = "";
-                banner.style.background = "var(--surface-2)";
-                banner.style.border = "1px solid var(--accent)";
-                banner.style.color = "var(--accent)";
-                banner.innerHTML = `<strong>BENCHMARK EVALUATION RUNNING:</strong> Executing benchmark runner across active microservice cluster for 47 scenarios...`;
-            }
-
-            try {
-                const resp = await fetch(`${API_BASE}/api/benchmark/run`, { method: "POST" });
-                if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${resp.statusText}`);
-                const freshData = await resp.json();
-
-                lastValidBenchmarkData = {
-                    ...freshData,
-                    manifest: lastValidBenchmarkData ? lastValidBenchmarkData.manifest : null
-                };
-
-                renderBenchmarkTables(lastValidBenchmarkData);
-
-                const statusBadge = document.getElementById("bench-status-badge");
-                if (statusBadge) {
-                    statusBadge.innerText = `STATUS: FRESH RUN (${(freshData.duration_ms / 1000).toFixed(1)}s)`;
-                    statusBadge.style.color = "var(--verified)";
-                }
-
-                if (banner) {
-                    banner.style.background = "var(--verified-subtle)";
-                    banner.style.border = "1px solid var(--verified-border)";
-                    banner.style.color = "var(--verified)";
-                    banner.innerHTML = `<strong>EVALUATION COMPLETE:</strong> Benchmark suite executed successfully in ${(freshData.duration_ms / 1000).toFixed(1)}s. Fresh metrics rendered.`;
-                }
-            } catch (err) {
-                console.error("Benchmark re-run failed:", err);
-                if (banner) {
-                    banner.style.background = "var(--critical-subtle)";
-                    banner.style.border = "1px solid var(--critical-border)";
-                    banner.style.color = "var(--critical)";
-                    banner.innerHTML = `<strong>EVALUATION ERROR:</strong> Re-run failed (${err.message}). Preserving previous valid benchmark results.`;
-                }
-            } finally {
-                btnOpen.disabled = false;
-                btnOpen.innerText = "RE-RUN BENCHMARK";
-            }
-        });
-    }
+function authHeaders() {
+    const h = {"Content-Type": "application/json"};
+    const key = localStorage.getItem("rcai_api_key");
+    if (key) h["X-API-Key"] = key;
+    return h;
 }
 
 // 0. Theme Switcher Controller

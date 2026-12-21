@@ -88,7 +88,7 @@ def test_live_telemetry_normalizer_sha256_provenance():
     assert ev.data["service"] == "payment-service"
     assert ev.data["value"] == 0.85
     assert ev.provenance.collector == "PrometheusLiveCollector"
-    assert len(ev.provenance.hash_signature) == 16
+    assert len(ev.provenance.hash_signature) == 64 and ev.verify_integrity()
     assert "Live Prometheus metric error_rate on payment-service: 0.85 ratio" in ev.summary
 
 def test_live_prometheus_adapter_service_health_stats():
@@ -125,8 +125,7 @@ def test_query_metrics_tool_with_live_adapter():
         "error_requests": 0.0,
         "error_rate": 0.0,
         "p95_latency_ms": 12.0,
-        "cpu_burn_ms": 80.0,
-        "active_faults_count": 1.0
+        "cpu_ms_per_request": 80.0,
     }
 
     with patch.object(adapter.client, "query_service_metrics", return_value=mocked_metrics):
@@ -134,11 +133,10 @@ def test_query_metrics_tool_with_live_adapter():
         result = tool.execute(service="api-gateway")
 
         assert result.status == ToolExecutionStatus.SUCCESS
-        assert len(result.evidence) == 3
-        assert result.raw_output["has_resource_anomaly"] is True
+        assert len(result.evidence) == 4  # error_rate, total_requests, p95, cpu: only what Prometheus returned
         assert result.raw_output["total_requests"] == 800.0
-        
-        cpu_ev = next(e for e in result.evidence if e.data.get("metric") == "cpu_burn_ms")
+
+        cpu_ev = next(e for e in result.evidence if e.data.get("metric") == "cpu_ms_per_request")
         assert cpu_ev.data["value"] == 80.0
         assert cpu_ev.provenance.collector == "PrometheusLiveCollector"
 
@@ -146,8 +144,8 @@ def test_query_db_metrics_tool_with_live_adapter():
     adapter = LivePrometheusAdapter()
     mocked_metrics = {
         "total_requests": 500.0,
-        "active_faults_count": 1.0,
-        "cpu_burn_ms": 0.0
+        "db_query_mean_ms": 85.0,
+        "db_query_count": 400.0,
     }
 
     with patch.object(adapter.client, "query_service_metrics", return_value=mocked_metrics):
@@ -155,9 +153,9 @@ def test_query_db_metrics_tool_with_live_adapter():
         result = tool.execute(service="order-service")
 
         assert result.status == ToolExecutionStatus.SUCCESS
-        assert len(result.evidence) == 1
-        assert result.raw_output["has_db_anomaly"] is True
-        assert result.evidence[0].provenance.collector == "PrometheusLiveCollector"
+        lat = next(e for e in result.evidence if e.data.get("metric") == "db_query_mean_ms")
+        assert lat.data["value"] == 85.0
+        assert lat.provenance.collector == "PrometheusLiveCollector"
 
 def test_end_to_end_investigator_with_live_prometheus_telemetry():
     adapter = LivePrometheusAdapter()
@@ -166,8 +164,9 @@ def test_end_to_end_investigator_with_live_prometheus_telemetry():
         "error_requests": 960.0,
         "error_rate": 0.80,
         "p95_latency_ms": 95.0,
-        "cpu_burn_ms": 0.0,
-        "active_faults_count": 1.0
+        "cpu_ms_per_request": 1.0,
+        "db_query_mean_ms": 70.0,
+        "db_query_count": 900.0,
     }
 
     with patch.object(adapter.client, "query_service_metrics", return_value=mocked_metrics):
@@ -200,15 +199,16 @@ def test_end_to_end_investigator_with_live_prometheus_telemetry():
         # Verify evidence provenance
         for ev_id in last_action.evidence_ids:
             ev = state.evidence_store[ev_id]
-            assert ev.provenance.collector == "PrometheusLiveCollector"
-            assert len(ev.provenance.hash_signature) == 16
+            assert ev.provenance.collector in ("PrometheusLiveCollector", "LogCollector")
+            assert len(ev.provenance.hash_signature) == 64 and ev.verify_integrity()
 
         # Generate report and verify SHA256 audit trail
         verifier = RootCauseVerifier()
         report = verifier.generate_incident_report(state)
         assert report.report_id.startswith("rep_")
-        assert len(report.evidence_trail) > 0
-        assert report.evidence_trail[0]["collector"] == "PrometheusLiveCollector"
+        # v3: one uncorroborated metric after a single step is not enough to claim a root cause
+        assert report.root_cause_decision.is_unknown is True
+        assert report.recommended_proposal is None
 
 def test_data_source_configuration_toggle():
     # Simulator mode

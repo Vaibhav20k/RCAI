@@ -41,54 +41,43 @@ class QueryDatabaseMetricsTool(BaseTool):
             )
 
         try:
-            raw = self._collector.query_service_metrics(service)
+            stats = self._collector.calculate_service_health_stats(service)
             duration_ms = (time.perf_counter() - t0) * 1000.0
-            if "error" in raw:
-                return ToolResult(
-                    tool_name=self.name,
-                    status=ToolExecutionStatus.NO_EVIDENCE_FOUND,
-                    error_message=raw["error"],
-                    duration_ms=duration_ms
-                )
-
-            active_faults = raw.get("gauges", {}).get("active_faults_count", {}).get("value", 0.0)
-            
-            # Check cluster fault status for database regression
-            has_db_fault = False
+            if "error" in stats:
+                return ToolResult(tool_name=self.name, status=ToolExecutionStatus.NO_EVIDENCE_FOUND,
+                                  error_message=stats["error"], duration_ms=duration_ms)
+            from observability.logs.collector import global_log_collector
+            from agent.investigator.evidence_rules import classify_log_message
+            from agent.hypothesis.models import HypothesisCategory
             is_live = getattr(self._collector, "is_live_telemetry", False) or isinstance(self._collector, LivePrometheusAdapter)
-
-            if not is_live and hasattr(self._collector, "cluster") and self._collector.cluster:
-                svc_map = self._collector.cluster.get_service_map()
-                svc = svc_map.get(service)
-                if svc:
-                    faults = svc.fault_injector.get_active_faults()
-                    has_db_fault = any(f.fault_type.value == "database_regression" for f in faults)
-            elif is_live:
-                has_db_fault = active_faults > 0.0
-
-            db_data = {
-                "service": service,
-                "has_db_anomaly": has_db_fault,
-                "active_faults": active_faults
-            }
+            # the in-process log buffer belongs to the simulator; live log sources are separate tools
+            logs = [] if is_live else [l for l in global_log_collector.query_logs(service=service, start_ts=time.time() - 900, limit=1000)
+                                       if l.level in ("WARN", "WARNING", "ERROR", "CRITICAL")]
+            db_errors = [l for l in logs if HypothesisCategory.DATABASE in classify_log_message(l.message)]
+            if not stats.get("db_query_count") and not db_errors:
+                return ToolResult(tool_name=self.name, status=ToolExecutionStatus.NO_EVIDENCE_FOUND,
+                                  error_message=f"no database instrumentation exposed by {service}", duration_ms=duration_ms)
             collector_name = "PrometheusLiveCollector" if is_live else "MetricsCollector"
-            summary_msg = f"Database metrics on {service}: " + ("LATENCY REGRESSION DETECTED" if has_db_fault else "NORMAL (< 15ms)")
-            ev = NormalizedEvidence.create(
-                source=EvidenceSource.DATABASE,
-                evidence_type=EvidenceType.DATABASE_METRIC,
-                summary=summary_msg,
-                data=db_data,
-                query=f"query_db_metrics(service={service})",
-                collector=collector_name,
-                reliability=0.99
-            )
-            return ToolResult(
-                tool_name=self.name,
-                status=ToolExecutionStatus.SUCCESS,
-                evidence=[ev],
-                raw_output=db_data,
-                duration_ms=duration_ms
-            )
+            q = f"query_db_metrics(service={service})"
+            evidence = []
+            if stats.get("db_query_count"):
+                mean = stats["db_query_mean_ms"]
+                evidence.append(NormalizedEvidence.create(
+                    source=EvidenceSource.DATABASE, evidence_type=EvidenceType.DATABASE_METRIC,
+                    summary=f"DB mean query latency on {service}: {mean} ms over {int(stats.get('db_query_count', 0))} queries",
+                    data={"service": service, "metric": "db_query_mean_ms", "value": mean,
+                          "query_count": stats.get("db_query_count", 0)},
+                    query=q, collector=collector_name, reliability=0.99))
+            if not is_live:
+                evidence.append(NormalizedEvidence.create(
+                    source=EvidenceSource.LOGS, evidence_type=EvidenceType.LOG_RECORD,
+                    summary=f"{len(db_errors)} database-error log lines on {service} in the last 15 min",
+                    data={"service": service, "metric": "db_error_log_count", "value": len(db_errors),
+                          "samples": [l.message[:160] for l in db_errors[:3]]},
+                    query=q, collector="LogCollector", reliability=0.95))
+            return ToolResult(tool_name=self.name, status=ToolExecutionStatus.SUCCESS, evidence=evidence,
+                              raw_output={"db_query_mean_ms": stats.get("db_query_mean_ms"), "db_error_log_count": len(db_errors)},
+                              duration_ms=duration_ms)
         except Exception as exc:
             return ToolResult(
                 tool_name=self.name,
