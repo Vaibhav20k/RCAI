@@ -38,6 +38,8 @@ log = logging.getLogger("rcai.api")
 app = FastAPI(title="RCAI Investigation API", version="3.0.0",
               description="Persistent, tool-using incident investigation agent. See /docs and docs/API_REFERENCE.md.")
 app.include_router(v1_router)
+from backend.api.environments import router as env_router  # noqa: E402
+app.include_router(env_router)
 
 origins = [o for o in settings.ALLOWED_ORIGINS if o != "*"]
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
@@ -83,6 +85,7 @@ def on_startup():
     rt = get_runtime()
     if settings.RCAI_RESUME_ON_STARTUP:
         rt.resume()
+    rt.environments.start_scheduler()
     if not settings.RCAI_API_KEY:
         log.warning("RCAI_API_KEY not set: mutating endpoints accept loopback clients only")
 

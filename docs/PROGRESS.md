@@ -31,3 +31,19 @@ Working branch: `rcai-v3-hardening` (cloned from github.com/Vaibhav20k/RCAI @ 11
 - A timed-out tool call's thread keeps running (Python cannot kill threads); recorded as a shortcut.
 - The legacy v2 benchmark modules (`benchmark/evaluators/*`) are kept for their tests but are no longer the source of any
   displayed number.
+
+## Phase 1 status (committed cbbf032)
+- Full suite 220 passed / 1 order-dependent failure (fixed in cbbf032) / 3 deselected (Linux-only).
+- Eval runs recorded: run_20261221_130743_270f60 (be857f8), run_20261221_131455_783dcf (8087e35).
+- Bug found after first run via demo 4 (double-counted deployment) -> fixed + regression scenario (dataset 3.1.0).
+
+## Phase 2 (real-world integration)
+- Done: environment registry, Fernet secrets, log upload/ingest/normalization/redaction/dedupe, SSRF-safe HTTP
+  diagnostics, Loki/ES/Datadog/Prometheus connectors (mock-tested), env tool registry, per-env investigation service,
+  detection/correlation, scheduled checks, webhook trigger, facts/inferences report, Environments tab, Python/Node SDKs,
+  demo shop + compose, real local E2E (3 faults), docs/INTEGRATIONS.md.
+- Not done: Docker Compose demo not executed (daemon not running); provider connectors not verified against real
+  accounts; Datadog metrics / CloudWatch / Grafana API / OTLP receiver not implemented.
+- Flaky under full-suite load (once): `test_auto_execution_end_to_end_alert_webhook_flow`. Passes alone and in the
+  integration-only run. Suspected cause: fixed 150 ms p95 bound in simulated outcome verification; raised to 200 ms.
+  Not proven to be the cause.

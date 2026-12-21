@@ -176,11 +176,22 @@ def get_current_topology() -> DiscoveredTopology:
 
     return get_default_simulator_topology()
 
+import contextvars
+
+# Set by the orchestrator while it works on a registered real environment, so policy and playbook checks
+# validate targets against that environment's services instead of the simulator topology.
+topology_override: contextvars.ContextVar = contextvars.ContextVar("rcai_topology_override", default=None)
+db_services_override: contextvars.ContextVar = contextvars.ContextVar("rcai_db_services_override", default=None)
+
+
 def get_current_topology_services() -> Set[str]:
     """
     Returns the set of recognized service identifiers from the current topology.
     Acts as the single source of truth for Policy Gate validation and Alert Ingestion.
     """
+    ov = topology_override.get()
+    if ov is not None:
+        return set(ov)
     return get_current_topology().get_service_names()
 
 def set_active_topology(topology: DiscoveredTopology) -> None:
@@ -200,6 +211,9 @@ def is_service_db_related(service_name: str) -> bool:
     """
     if not service_name:
         return False
+    dbo = db_services_override.get()
+    if dbo is not None:
+        return service_name in dbo
     topo = get_current_topology()
     node = topo.get_node(service_name)
     if node:

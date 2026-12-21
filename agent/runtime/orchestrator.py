@@ -98,7 +98,8 @@ class InvestigationService:
                  outcome_verifier: Any = None, executor: Optional[ToolExecutor] = None,
                  max_tool_calls: int = 12, confidence_threshold: float = 0.70, decision_margin: float = 0.20,
                  topology_services: Optional[Callable[[], Set[str]]] = None, workers: int = 4,
-                 owner_id: Optional[str] = None):
+                 owner_id: Optional[str] = None, scope_topology: bool = False,
+                 db_services: Optional[Callable[[], Set[str]]] = None, environment_id: Optional[str] = None):
         self.store = store
         self.registry = registry
         self.llm_backend = llm_backend
@@ -119,6 +120,9 @@ class InvestigationService:
             from discovery.registry import get_current_topology_services
             topology_services = get_current_topology_services
         self.topology_services = topology_services
+        self.scope_topology = scope_topology  # real environments: policy/playbooks validate against this env's services
+        self.db_services = db_services
+        self.environment_id = environment_id
         self.owner_id = owner_id or f"worker-{os.getpid()}-{uuid.uuid4().hex[:6]}"
         self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers, thread_name_prefix="rcai-inv")
         self._futures: Dict[str, concurrent.futures.Future] = {}
@@ -184,6 +188,18 @@ class InvestigationService:
         return ids
 
     def advance(self, investigation_id: str) -> Phase:
+        if not self.scope_topology:
+            return self._advance(investigation_id)
+        from discovery.registry import db_services_override, topology_override
+        t1 = topology_override.set(self.topology_services())
+        t2 = db_services_override.set(self.db_services() if self.db_services else set())
+        try:
+            return self._advance(investigation_id)
+        finally:
+            topology_override.reset(t1)
+            db_services_override.reset(t2)
+
+    def _advance(self, investigation_id: str) -> Phase:
         row = self.store.load_investigation(investigation_id)
         version = row["version"]
         rec = InvestigationRecord.model_validate(row["state"])
@@ -233,11 +249,17 @@ class InvestigationService:
             inc.service = inferred
             rec.state.incident = inc
             rec.inferences.append(f"affected service inferred from telemetry as '{inferred}' (not confirmed by the reporter)")
+        from agent.investigator.evidence_rules import TOOL_INFORMS
+        absent = sorted(t for t in TOOL_INFORMS if self.registry.get_tool(t) is None)
+        if absent:
+            rec.missing_information.append(f"no data source configured for: {', '.join(absent)} (those signals cannot be checked)")
         events.append({"type": "INCIDENT_VALIDATED", "payload": {"missing": rec.missing_information,
                                                                  "assumptions": rec.assumptions, "inferences": rec.inferences}})
         self._goto(rec, Phase.HYPOTHESIZING, events, "incident validated")
 
     def _infer_service(self, rec: InvestigationRecord, services: Set[str], events: List[Dict[str, Any]]) -> Optional[str]:
+        if self.registry.get_tool("query_metrics") is None and self.registry.get_tool("query_logs") is not None:
+            return self._infer_service_from_logs(rec, events)
         best, best_score = None, 0.0
         for svc in sorted(services):
             if rec.state.current_step >= rec.state.budget_max_tool_calls:
@@ -258,6 +280,28 @@ class InvestigationService:
             if float(err) > best_score:
                 best, best_score = svc, float(err)
         return best if best_score >= 0.05 else None
+
+    def _infer_service_from_logs(self, rec: InvestigationRecord, events: List[Dict[str, Any]]) -> Optional[str]:
+        """No metrics source (typical for log-only environments): pick the service with the most recent error logs."""
+        out = self.executor.execute("query_logs", {"limit": 1000}, investigation_id=rec.investigation_id,
+                                    idempotency_key=f"{rec.investigation_id}:sweep:logs")
+        rec.state.current_step += 1
+        for ev in out.result.evidence:
+            rec.state.evidence_store[ev.evidence_id] = ev
+        rec.state.action_history.append(InvestigationActionRecord(
+            step_index=rec.state.current_step, tool_name="query_logs", arguments={"limit": 1000},
+            result_status=out.result.status.value, evidence_ids=[e.evidence_id for e in out.result.evidence],
+            duration_ms=out.record.duration_ms, selection_reason="Service sweep from error logs: incident did not name a valid service",
+            execution_id=out.record.execution_id, error_class=out.record.error_class.value if out.record.error_class else None))
+        events.append({"type": "TOOL_EXECUTED", "payload": out.record.model_dump(mode="json")})
+        counts: Dict[str, int] = {}
+        for ev in out.result.evidence:
+            if str(ev.data.get("level", "")).upper() in ("ERROR", "CRITICAL", "FATAL") and ev.data.get("service"):
+                counts[ev.data["service"]] = counts.get(ev.data["service"], 0) + 1
+        if not counts:
+            return None
+        svc, n = max(counts.items(), key=lambda kv: kv[1])
+        return svc if n >= 3 else None
 
     def _do_hypothesizing(self, rec: InvestigationRecord, events: List[Dict[str, Any]]) -> None:
         hs = HypothesisGenerator.generate_candidate_hypotheses(
@@ -322,6 +366,13 @@ class InvestigationService:
             return
         rec.proposal = proposal
         rec.action_hash = action_hash_for(rec.investigation_id, proposal)
+        if self.remediation_executor is None:
+            events.append({"type": "REMEDIATION_PROPOSED", "payload": {"action": proposal.action_type.value,
+                                                                       "target": proposal.target_service, "parameters": proposal.parameters,
+                                                                       "risk": proposal.risk_level.value, "executable": False}})
+            rec.escalation_reason = "read-only environment: remediation recommended for a human to apply; nothing was executed"
+            self._goto(rec, Phase.ESCALATED, events, rec.escalation_reason)
+            return
         events.append({"type": "REMEDIATION_PROPOSED", "payload": {"action": proposal.action_type.value,
                                                                    "target": proposal.target_service,
                                                                    "parameters": proposal.parameters,

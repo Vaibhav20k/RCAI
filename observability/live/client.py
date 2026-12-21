@@ -11,12 +11,20 @@ class PrometheusLiveClient:
         base_url: Optional[str] = None,
         bearer_token: Optional[str] = None,
         api_key: Optional[str] = None,
-        timeout_seconds: float = 5.0
+        timeout_seconds: float = 5.0,
+        use_global_credentials: bool = True,
+        service_label: str = "service",
+        status_label: str = "status",
+        transport: Optional[httpx.BaseTransport] = None
     ):
         settings = get_settings()
         self.base_url = (base_url or settings.PROMETHEUS_URL).rstrip("/")
-        self.bearer_token = bearer_token or settings.PROMETHEUS_BEARER_TOKEN
-        self.api_key = api_key or settings.PROMETHEUS_API_KEY
+        # per-environment clients must never inherit the global token (cross-environment credential bleed)
+        self.bearer_token = bearer_token or (settings.PROMETHEUS_BEARER_TOKEN if use_global_credentials else None)
+        self.api_key = api_key or (settings.PROMETHEUS_API_KEY if use_global_credentials else None)
+        self.service_label = service_label
+        self.status_label = status_label
+        self._transport = transport
         self.timeout_seconds = timeout_seconds
         
         # Build headers
@@ -32,7 +40,8 @@ class PrometheusLiveClient:
         return httpx.Client(
             base_url=self.base_url,
             headers=self._headers,
-            timeout=self.timeout_seconds
+            timeout=self.timeout_seconds,
+            transport=self._transport
         )
 
     def check_health(self) -> bool:
@@ -111,15 +120,16 @@ class PrometheusLiveClient:
 
     def query_service_metrics(self, service_name: str) -> Dict[str, float]:
         # Helper to query core service metrics from Prometheus
+        L, S = self.service_label, self.status_label
         metrics_to_query = {
-            "total_requests": f'sum(http_requests_total{{service="{service_name}"}})',
-            "error_requests": f'sum(http_requests_total{{service="{service_name}",status=~"5.."}})',
-            "error_rate": f'sum(rate(http_requests_total{{service="{service_name}",status=~"5.."}}[5m])) / sum(rate(http_requests_total{{service="{service_name}"}}[5m]))',
-            "p95_latency_ms": f'histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{{service="{service_name}"}}[5m])) by (le)) * 1000',
+            "total_requests": f'sum(http_requests_total{{{L}="{service_name}"}})',
+            "error_requests": f'sum(http_requests_total{{{L}="{service_name}",{S}=~"5.."}})',
+            "error_rate": f'sum(rate(http_requests_total{{{L}="{service_name}",{S}=~"5.."}}[5m])) / sum(rate(http_requests_total{{{L}="{service_name}"}}[5m]))',
+            "p95_latency_ms": f'histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{{{L}="{service_name}"}}[5m])) by (le)) * 1000',
             # CPU ms spent per request, from the standard client-library process counter
-            "cpu_ms_per_request": f'sum(rate(process_cpu_seconds_total{{service="{service_name}"}}[5m])) / sum(rate(http_requests_total{{service="{service_name}"}}[5m])) * 1000',
-            "db_query_mean_ms": f'sum(rate(db_query_duration_seconds_sum{{service="{service_name}"}}[5m])) / sum(rate(db_query_duration_seconds_count{{service="{service_name}"}}[5m])) * 1000',
-            "db_query_count": f'sum(db_query_duration_seconds_count{{service="{service_name}"}})',
+            "cpu_ms_per_request": f'sum(rate(process_cpu_seconds_total{{{L}="{service_name}"}}[5m])) / sum(rate(http_requests_total{{{L}="{service_name}"}}[5m])) * 1000',
+            "db_query_mean_ms": f'sum(rate(db_query_duration_seconds_sum{{{L}="{service_name}"}}[5m])) / sum(rate(db_query_duration_seconds_count{{{L}="{service_name}"}}[5m])) * 1000',
+            "db_query_count": f'sum(db_query_duration_seconds_count{{{L}="{service_name}"}})',
         }
 
         results: Dict[str, float] = {}

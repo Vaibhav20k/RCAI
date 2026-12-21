@@ -60,6 +60,7 @@
         <button class="nav-item" data-tab="tab-incidents">INCIDENT REPOSITORY</button>
         <button class="nav-item" data-tab="tab-evidence">EVIDENCE &amp; PROVENANCE</button>
         <button class="nav-item" data-tab="tab-benchmarks">EVALUATION</button>
+        <button class="nav-item" data-tab="tab-environments">ENVIRONMENTS</button>
         <button class="nav-item" data-tab="tab-about">ABOUT RCAI</button>
     </nav>
 
@@ -389,6 +390,70 @@
     </main>
 
     <!-- TAB 5: Technical About RCAI Architecture & Theory -->
+    <main id="tab-environments" class="tab-panel">
+        <div class="panel">
+            <div class="panel-header-flex" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+                <div>
+                    <span class="panel-tag">ENVIRONMENT MANAGER</span>
+                    <p class="panel-subtext">Registered applications. A URL alone only allows edge checks; logs, metrics and a change feed let RCAI reason about internal failures.</p>
+                </div>
+                <div style="display:flex; gap:8px;"><select id="env-select" class="select-control"></select>
+                    <button id="btn-env-test" class="btn btn-secondary">TEST CONNECTIVITY</button></div>
+            </div>
+            <div id="env-banner" class="hidden" style="padding:8px 12px; font-size:12px; border-radius:4px; margin-top:6px;"></div>
+            <div class="table-container"><table class="inst-table"><tbody id="env-detail"><tr><td class="empty-state">No environment registered yet.</td></tr></tbody></table></div>
+            <details style="margin-top:10px;"><summary class="mono" style="cursor:pointer;">REGISTER ENVIRONMENT</summary>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px; margin-top:8px; font-size:12px;">
+                    <label>Name <input id="env-f-name" class="select-control" placeholder="checkout-staging"></label>
+                    <label>Application <input id="env-f-app" class="select-control" placeholder="checkout-api"></label>
+                    <label>URL <input id="env-f-url" class="select-control" placeholder="https://staging.example.com"></label>
+                    <label>Type <select id="env-f-type" class="select-control"><option>staging</option><option>production</option><option>local</option></select></label>
+                    <label>Technology <input id="env-f-tech" class="select-control" placeholder="python/fastapi"></label>
+                    <label>Platform <input id="env-f-platform" class="select-control" placeholder="kubernetes"></label>
+                    <label>Log source <select id="env-f-logs" class="select-control"><option value="push">push (ingest API / upload)</option><option value="loki">Grafana Loki</option><option value="elasticsearch">Elasticsearch / OpenSearch</option><option value="datadog">Datadog</option></select></label>
+                    <label>Log source URL <input id="env-f-logs-url" class="select-control" placeholder="http://loki:3100"></label>
+                    <label>Prometheus URL <input id="env-f-prom" class="select-control" placeholder="(optional)"></label>
+                    <label>Database type <input id="env-f-db" class="select-control" placeholder="postgres"></label>
+                </div>
+                <p class="panel-subtext">What each level needs: public checks need a URL; authenticated checks need a test account token (stored encrypted); internal diagnosis needs logs (push or provider), metrics (Prometheus) and a change feed (POST /changes). Private/internal URLs must be enabled by an administrator via the API (network.allow_private_targets).</p>
+                <button id="btn-env-create" class="btn btn-amber">REGISTER</button>
+            </details>
+        </div>
+
+        <div class="grid-row-split" style="grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));">
+            <div class="panel">
+                <span class="panel-tag">APPLICATION HEALTH (LAST 15 MIN)</span>
+                <div id="env-health" class="mono" style="font-size:12px;"><div class="empty-state">Select an environment.</div></div>
+            </div>
+            <div class="panel">
+                <span class="panel-tag">INCIDENTS &amp; ROOT CAUSE REPORTS</span>
+                <div class="table-container"><table class="inst-table"><thead><tr><th>INCIDENT</th><th>SERVICE</th><th>PHASE</th><th></th></tr></thead>
+                <tbody id="env-incidents"><tr><td colspan="4" class="empty-state">No incidents.</td></tr></tbody></table></div>
+            </div>
+        </div>
+
+        <div class="panel" id="env-report-panel">
+            <span class="panel-tag">ROOT CAUSE REPORT</span>
+            <div id="env-report" style="font-size:12px;"><div class="empty-state">Open a report from the incident list. Facts, inferences, hypotheses and gaps are shown separately.</div></div>
+        </div>
+
+        <div class="panel">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <span class="panel-tag">LOG EXPLORER</span>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <select id="log-f-service" class="select-control"><option value="">all services</option></select>
+                    <select id="log-f-sev" class="select-control"><option value="">any severity</option><option>WARN</option><option>ERROR</option></select>
+                    <input id="log-f-q" class="select-control" placeholder="search text">
+                    <input id="log-f-trace" class="select-control" placeholder="trace id">
+                    <button id="btn-log-search" class="btn btn-secondary">SEARCH</button>
+                </div>
+            </div>
+            <div class="table-container"><table class="inst-table"><thead><tr><th>TIME (UTC)</th><th>SEV</th><th>SERVICE</th><th>MESSAGE</th><th>TRACE</th></tr></thead>
+            <tbody id="log-rows"><tr><td colspan="5" class="empty-state">No logs.</td></tr></tbody></table></div>
+            <pre id="log-detail" class="mono hidden" style="white-space:pre-wrap; font-size:11px; max-height:300px; overflow:auto; background:var(--surface-2); padding:10px;"></pre>
+        </div>
+    </main>
+
     <main id="tab-about" class="tab-panel">
         <!-- 1. Hero Overview -->
         <div class="panel about-hero-panel">
@@ -871,5 +936,6 @@
     </div>
 
     <script src="app.js"></script>
+    <script src="environments.js"></script>
 </body>
 </html>

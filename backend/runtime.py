@@ -46,8 +46,35 @@ class Runtime:
         self.eval_lock = threading.Lock()
         self.eval_thread: Optional[threading.Thread] = None
 
+    _environments = None
+
+    @property
+    def environments(self):
+        if self._environments is None:
+            from integrations.env_runtime import EnvironmentManager
+            self._environments = EnvironmentManager(self.store, self.settings.RCAI_SECRET_KEY)
+        return self._environments
+
+    def environment_of(self, investigation_id: str):
+        row = self.store.load_investigation(investigation_id)
+        if row is None:
+            return None
+        with self.store._lock:
+            r = self.store._conn.execute("SELECT environment_id FROM incidents WHERE incident_id=?", (row["incident_id"],)).fetchone()
+        return r[0] if r and r[0] else None
+
+    def service_for_investigation(self, investigation_id: str):
+        """Environment investigations must be advanced by their own service (registry, topology, executors)."""
+        env_id = self.environment_of(investigation_id)
+        return self.environments.service_for(env_id) if env_id else self.service
+
     def resume(self) -> list:
-        ids = self.service.resume_all()
+        from agent.runtime.orchestrator import RUNNABLE
+        ids = self.store.resumable_investigations([p.value for p in RUNNABLE])
+        for i in ids:
+            svc = self.service_for_investigation(i)
+            self.store.append_event(i, "RESUMED", {"owner": svc.owner_id})
+            svc.submit(i)
         if ids:
             log.info("resumed %d investigation(s) after restart: %s", len(ids), ids)
         return ids

@@ -1,0 +1,47 @@
+# Isolated demo environment: shop API + Postgres + payment gateway + Prometheus + RCAI.
+# Faults only exist inside the shop container (DEMO_FAULTS_ENABLED) and need DEMO_ADMIN_TOKEN.
+# Usage: see README.md in this folder (RCAI is started first so the environment can be registered).
+name: rcai-demo
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: [POSTGRES_DB=shop, POSTGRES_USER=shop, POSTGRES_PASSWORD=shop-demo-only]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U shop"], interval: 5s, retries: 10}
+  init-db:
+    image: postgres:16-alpine
+    depends_on: {postgres: {condition: service_healthy}}
+    environment: [PGPASSWORD=shop-demo-only]
+    command: >
+      psql -h postgres -U shop -d shop -c "CREATE TABLE IF NOT EXISTS products(id SERIAL PRIMARY KEY, name TEXT, price REAL);
+      CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, product_id INT, created DOUBLE PRECISION);
+      INSERT INTO products(name, price) SELECT 'tea', 3.5 WHERE NOT EXISTS (SELECT 1 FROM products);"
+  gateway:
+    build: {context: ../.., dockerfile: examples/demo-shop/Dockerfile}
+    command: uvicorn gateway:app --host 0.0.0.0 --port 8092
+  shop-api:
+    build: {context: ../.., dockerfile: examples/demo-shop/Dockerfile}
+    command: uvicorn app:app --host 0.0.0.0 --port 8091
+    depends_on: [init-db, gateway]
+    ports: ["8091:8091"]
+    environment:
+      - DATABASE_URL=postgresql://shop:shop-demo-only@postgres:5432/shop
+      - PAYMENT_GATEWAY_URL=http://gateway:8092
+      - RCAI_URL=http://rcai:8000
+      - RCAI_INGEST_TOKEN=${RCAI_INGEST_TOKEN:-}
+      - DEMO_FAULTS_ENABLED=true
+      - DEMO_ADMIN_TOKEN=${DEMO_ADMIN_TOKEN:-change-me}
+      - APP_VERSION=${APP_VERSION:-1.0.0}
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    volumes: ["./prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["9091:9090"]
+  rcai:
+    build: {context: ../.., dockerfile: Dockerfile}
+    ports: ["8000:8000"]
+    environment:
+      - RCAI_API_KEY=${RCAI_API_KEY:-demo-admin-key}
+      - RCAI_SECRET_KEY=${RCAI_SECRET_KEY:?generate with: python -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"}
+      - ALLOWED_ORIGINS=http://localhost:8000
+    volumes: [rcai_data:/app/data]
+volumes:
+  rcai_data:

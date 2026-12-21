@@ -60,6 +60,10 @@ misses), unauthorized executions 0, remediation verified 25/25. LLM backends (Ol
 The v2 README's 47-scenario and multi-model numbers are not reproducible and were produced by code with ground-truth
 access; they are kept in `docs/results_v2_unverified/` and audited in `docs/CLAIMS_AUDIT.md`.
 
+## Real applications
+Register an application, ship its logs (SDKs in `sdk/`), and RCAI detects and investigates incidents from real data.
+See `docs/INTEGRATIONS.md` (its matrix states exactly what was tested live vs mocked) and `examples/demo-shop/`.
+
 ## Interview material
 `docs/DEMO_SCENARIOS.md`, `docs/demo_runs.md`, `docs/INTERVIEW_PREP.md`, `docs/ENGINEERING_AUDIT.md`.
 

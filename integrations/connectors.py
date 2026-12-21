@@ -1,0 +1,132 @@
+# Pull-based providers. Each speaks the provider's documented HTTP API and returns raw dicts that
+# integrations.log_parsing.normalize understands. Verified only against mocked transports in this repo
+# (no provider accounts were available); see docs/INTEGRATIONS.md for live-verification status.
+import time
+from typing import Any, Callable, Dict, List, Optional
+
+import httpx
+
+from tools.executor import ErrorClass, ToolError
+
+
+def _client(base_url: str, headers: Dict[str, str], transport: Optional[httpx.BaseTransport], timeout: float = 10.0) -> httpx.Client:
+    return httpx.Client(base_url=base_url.rstrip("/"), headers=headers, timeout=timeout, transport=transport)
+
+
+def _raise_for(resp: httpx.Response) -> None:
+    if resp.status_code >= 400:
+        resp.raise_for_status()  # executor classifies 429/5xx/4xx from the HTTPStatusError
+
+
+class LokiConnector:
+    """Grafana Loki: GET /loki/api/v1/query_range (LogQL)."""
+    kind = "loki"
+
+    def __init__(self, url: str, token: Optional[str] = None, org_id: Optional[str] = None,
+                 selector: str = '{job=~".+"}', transport: Optional[httpx.BaseTransport] = None):
+        h = {"Authorization": f"Bearer {token}"} if token else {}
+        if org_id:
+            h["X-Scope-OrgID"] = org_id
+        self.c, self.selector = _client(url, h, transport), selector
+
+    def test(self) -> Dict[str, Any]:
+        r = self.c.get("/ready")
+        return {"ok": r.status_code == 200, "status": r.status_code}
+
+    def fetch(self, start: float, end: float, limit: int = 500, service: Optional[str] = None) -> List[Dict[str, Any]]:
+        sel = f'{{service="{service}"}}' if service else self.selector
+        r = self.c.get("/loki/api/v1/query_range", params={"query": sel, "start": int(start * 1e9), "end": int(end * 1e9),
+                                                           "limit": limit, "direction": "backward"})
+        _raise_for(r)
+        out = []
+        for stream in r.json().get("data", {}).get("result", []):
+            labels = stream.get("stream", {})
+            for ts_ns, line in stream.get("values", []):
+                rec = {"timestamp": int(ts_ns) / 1e9, "message": line, **{k: v for k, v in labels.items() if k in ("service", "level", "app")}}
+                out.append(rec)
+        return out
+
+
+class ElasticsearchConnector:
+    """Elasticsearch / OpenSearch: POST /<index>/_search with a range query on @timestamp."""
+    kind = "elasticsearch"
+
+    def __init__(self, url: str, index: str = "logs-*", api_key: Optional[str] = None, username: Optional[str] = None,
+                 password: Optional[str] = None, transport: Optional[httpx.BaseTransport] = None):
+        h = {"Authorization": f"ApiKey {api_key}"} if api_key else {}
+        self.c = _client(url, h, transport)
+        if username and password:
+            self.c.auth = (username, password)
+        self.index = index
+
+    def test(self) -> Dict[str, Any]:
+        r = self.c.get("/")
+        return {"ok": r.status_code == 200, "status": r.status_code}
+
+    def fetch(self, start: float, end: float, limit: int = 500, service: Optional[str] = None) -> List[Dict[str, Any]]:
+        must: List[Dict[str, Any]] = [{"range": {"@timestamp": {"gte": int(start * 1000), "lte": int(end * 1000), "format": "epoch_millis"}}}]
+        if service:
+            must.append({"term": {"service.name": service}})
+        r = self.c.post(f"/{self.index}/_search", json={"size": limit, "sort": [{"@timestamp": "desc"}], "query": {"bool": {"must": must}}})
+        _raise_for(r)
+        hits = r.json().get("hits", {}).get("hits", [])
+        out = []
+        for h in hits:
+            src = dict(h.get("_source", {}))
+            svc = src.get("service")
+            if isinstance(svc, dict):
+                src["service"] = svc.get("name")
+            lvl = src.get("log")
+            if isinstance(lvl, dict) and "level" in lvl:
+                src["level"] = lvl["level"]
+            out.append(src)
+        return out
+
+
+class DatadogLogsConnector:
+    """Datadog Logs API v2: POST /api/v2/logs/events/search (needs API key + application key)."""
+    kind = "datadog"
+
+    def __init__(self, api_key: str, app_key: str, site: str = "datadoghq.com", query: str = "*",
+                 transport: Optional[httpx.BaseTransport] = None):
+        self.c = _client(f"https://api.{site}", {"DD-API-KEY": api_key, "DD-APPLICATION-KEY": app_key}, transport)
+        self.query = query
+
+    def test(self) -> Dict[str, Any]:
+        r = self.c.get("/api/v1/validate")
+        return {"ok": r.status_code == 200, "status": r.status_code}
+
+    def fetch(self, start: float, end: float, limit: int = 500, service: Optional[str] = None) -> List[Dict[str, Any]]:
+        q = f"service:{service} {self.query}".strip() if service else self.query
+        body = {"filter": {"query": q, "from": str(int(start * 1000)), "to": str(int(end * 1000))},
+                "page": {"limit": min(limit, 1000)}, "sort": "-timestamp"}
+        r = self.c.post("/api/v2/logs/events/search", json=body)
+        _raise_for(r)
+        out = []
+        for ev in r.json().get("data", []):
+            a = ev.get("attributes", {})
+            out.append({"timestamp": a.get("timestamp"), "service": a.get("service"), "level": a.get("status"),
+                        "message": a.get("message"), **(a.get("attributes") or {})})
+        return out
+
+
+def build_log_connector(cfg: Dict[str, Any], secret: Callable[[str], Optional[str]],
+                        transport: Optional[httpx.BaseTransport] = None):
+    """cfg = environment.config['log_source']; secrets resolved by name, never stored in cfg."""
+    kind = (cfg or {}).get("type")
+    if kind == "loki":
+        return LokiConnector(cfg["url"], secret("loki_token"), cfg.get("org_id"), cfg.get("selector", '{job=~".+"}'), transport)
+    if kind in ("elasticsearch", "opensearch"):
+        return ElasticsearchConnector(cfg["url"], cfg.get("index", "logs-*"), secret("es_api_key"), cfg.get("username"),
+                                      secret("es_password"), transport)
+    if kind == "datadog":
+        api, app = secret("datadog_api_key"), secret("datadog_app_key")
+        if not api or not app:
+            raise ToolError(ErrorClass.PERMISSION_DENIED, "Datadog API/application keys not configured")
+        return DatadogLogsConnector(api, app, cfg.get("site", "datadoghq.com"), cfg.get("query", "*"), transport)
+    return None  # "push" (ingest API / upload) or not configured
+
+
+def fetch_recent(connector, minutes: float = 15, service: Optional[str] = None, limit: int = 500) -> List[Dict[str, Any]]:
+    end = time.time()
+    return connector.fetch(end - minutes * 60, end, limit, service)

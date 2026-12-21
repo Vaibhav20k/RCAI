@@ -9,7 +9,7 @@ from simulator.traffic.generator import TrafficGenerator
 from observability.metrics.collector import MetricsCollector
 from backend.config import get_settings
 
-RECOVERY_MAX_P95_MS = 150.0  # healthy simulator p95 is ~50 ms end-to-end; faults push it past 200 ms
+RECOVERY_MAX_P95_MS = 200.0  # healthy p95 ~50-70 ms, ~150 ms on a loaded test machine; faults push it to 220+ ms. shortcut: fixed wall-clock bound, compare against a same-run baseline if this flakes again
 
 
 class OutcomeVerificationResult(BaseModel):

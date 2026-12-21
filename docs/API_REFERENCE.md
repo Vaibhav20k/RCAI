@@ -57,3 +57,25 @@ Breaking changes vs v2 (consumers updated in this repo):
 - `/api/benchmark/summary` returns `NOT_EVALUATED` unless an evaluation run is recorded.
 - Mutating legacy routes now require the API key (or loopback).
 - Removed `/api/render-sync` (screenshot timing hack).
+
+## Environments (Phase 2)
+Admin endpoints need `X-API-Key`; push endpoints need the environment's `X-RCAI-Ingest-Token`.
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| POST | `/api/v1/environments` | key | config + write-only `secrets`; returns ingest token once |
+| GET | `/api/v1/environments`, `/api/v1/environments/{id}` | key | config, status, secret *names* |
+| PUT | `/api/v1/environments/{id}` | key | replace config |
+| POST | `/api/v1/environments/{id}/secrets` | key | `{name, value}` encrypted at rest; 422 without `RCAI_SECRET_KEY` |
+| POST | `/api/v1/environments/{id}/ingest-token/rotate` | key | new token, old one stops working |
+| POST | `/api/v1/environments/{id}/test` | key | real connectivity checks; stored as status |
+| POST | `/api/v1/environments/{id}/diagnostics/http` | key | `{url?|path?}` SSRF-safe probe |
+| POST | `/api/v1/environments/{id}/logs/upload?filename=&service=` | key | raw body: json, jsonl, csv, text, .gz (<= 20 MB) |
+| POST | `/api/v1/ingest/logs` | token | `{logs:[...], service?}`, <= 5000 per batch, 429 when rate limited |
+| GET | `/api/v1/environments/{id}/logs` | key | `service, severity (min), q, start, end, trace_id, limit, offset` |
+| POST | `/api/v1/environments/{id}/changes` | token | `{service, kind, version, description, ts?}` |
+| POST | `/api/v1/environments/{id}/webhook` | token | `{service?, symptom, severity}` -> incident + investigation |
+| POST | `/api/v1/environments/{id}/investigations` | key | manual investigation |
+| GET | `/api/v1/environments/{id}/incidents` | key | incidents with their investigations |
+| GET | `/api/v1/environments/{id}/health` | key | probes, error-log rates (15 min), metrics if configured |
+| POST | `/api/v1/environments/{id}/health-check/run` | key | one probe now |
+| GET | `/api/v1/investigations/{id}/report` | - | facts / inferences / hypotheses / gaps / remediation |

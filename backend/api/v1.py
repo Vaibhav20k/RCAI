@@ -199,14 +199,15 @@ def get_tool_executions(inv_id: str):
 @router.post("/investigations/{inv_id}/approval")
 def decide(inv_id: str, body: ApprovalDecision, who: str = Depends(require_api_key)):
     rt = get_runtime()
+    svc = rt.service_for_investigation(inv_id)
     try:
-        rec = rt.service.decide(inv_id, body.approval_id, body.action_hash, body.decision == "approve", f"{body.approver} ({who})")
+        rec = svc.decide(inv_id, body.approval_id, body.action_hash, body.decision == "approve", f"{body.approver} ({who})")
     except KeyError:
         raise HTTPException(404, f"investigation {inv_id} not found")
     except PermissionError as e:
         raise HTTPException(409, str(e))
     if rec.phase == Phase.EXECUTING:
-        rt.service.submit(inv_id)
+        svc.submit(inv_id)
     return ok({"phase": rec.phase.value})
 
 
@@ -215,7 +216,7 @@ def resume(inv_id: str, who: str = Depends(require_api_key)):
     rec = _load(inv_id)
     if rec.phase in TERMINAL or rec.phase == Phase.AWAITING_APPROVAL:
         raise HTTPException(409, f"investigation is {rec.phase.value}; nothing to resume")
-    get_runtime().service.submit(inv_id)
+    get_runtime().service_for_investigation(inv_id).submit(inv_id)
     return ok({"phase": rec.phase.value, "resumed": True})
 
 
