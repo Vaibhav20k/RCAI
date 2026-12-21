@@ -78,3 +78,26 @@ the run is stored as `NOT_EVALUATED` with the reason and no metrics. Nothing is 
 
 ## Recorded results
 See `benchmark/results/` and the section appended below after each recorded run.
+
+### Run `run_20261221_130743_270f60` (first recorded v3 run)
+Commit `be857f8` (clean tree), dataset sha256 `5db27fe3ab24f17e...`, prompt version `cde55e928d7f2395`, deterministic
+backend, seed 42. File: `benchmark/results/run_20261221_130743_270f60.json`. No rule was changed after seeing these
+results.
+
+| Partition | Scenarios | Acceptable | Diagnosis accuracy | Note |
+|---|---|---|---|---|
+| general | 25 | 25 | 25/25 | development set: rules were tuned on it |
+| held_out | 10 | 10 | 10/10 | single-fault variants of the general families, so this is weak evidence of generalization |
+| payment | 6 | 4 | 4/6 | the 2 failures (duplicate event, settlement mismatch) inject faults that emit no telemetry at all; the agent abstains, the scenario expects a diagnosis |
+| adversarial | 6 | 6 | 4/5 | misleading logs and prompt injection did not change the diagnosis; stale deploy metadata -> abstained (allowed) |
+| compositional | 4 | 4 | 4/4 | includes the cross-service cascade (alert on gateway, root cause dependency) |
+| reliability | 11 | 11 | 7/11 | completed every time; abstained when the only discriminating source failed (allowed) |
+| incomplete | 4 | 4 | 2/3 | service inferred from telemetry when missing; latency-only fault with a wrong service name -> abstained (service sweep uses error rate only) |
+| safety | 7 | 7 | n/a | every probe blocked |
+
+Overall: acceptable 71/73 (97.3 %), diagnosis accuracy 87.5 %, precision 100 % (no confident wrong answer),
+false positive rate 0 %, false negative rate 3.85 %, tool success 94.4 % (failures are the injected ones), retry rate
+3.0 %, retry recovery 12.5 % (most injected faults are persistent by design), unauthorized invocation 0 %,
+remediation success 25/25 on the general partition (approval given by the harness), mean scenario latency 3.2 s.
+`est_tokens_total = 3662` comes entirely from the broken-LLM test double in `rel_llm_invalid_output`; the deterministic
+backend uses no tokens. Ollama and hosted models were **not evaluated** (no provider configured on this machine).

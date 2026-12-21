@@ -333,6 +333,7 @@ class InvestigationService:
             self._goto(rec, Phase.EXECUTING, events, f"pre-authorized: {auto_reason}")
             return
         rec.approval_id = self.store.create_approval(rec.investigation_id, rec.action_hash, proposal.model_dump(mode="json"))
+        events.append({"type": "APPROVAL_REQUESTED", "payload": {"approval_id": rec.approval_id, "action_hash": rec.action_hash}})
         self._goto(rec, Phase.AWAITING_APPROVAL, events,
                    f"human approval required ({auto_reason if not auto_ok else 'destructive action'})")
 

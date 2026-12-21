@@ -86,3 +86,22 @@ def test_hypothesis_set_ranking():
     assert ranked[0].category == HypothesisCategory.DEPLOYMENT
     assert ranked[1].category == HypothesisCategory.DATABASE
     assert ranked[2].status == HypothesisStatus.REJECTED
+
+
+def test_same_deployment_seen_by_two_tools_counts_once():
+    import time
+    from agent.hypothesis.models import Hypothesis, HypothesisCategory, HypothesisSet
+    from agent.investigator.loop import ActiveInvestigator
+    from observability.models import EvidenceSource, EvidenceType, NormalizedEvidence
+    from tools.registry import ToolRegistry
+    now = time.time()
+    hs = HypothesisSet(incident_id="i")
+    hs.add_hypothesis(Hypothesis(incident_id="i", target_service="s", category=HypothesisCategory.DEPLOYMENT, description="d", confidence=0.25))
+    inv = ActiveInvestigator(tool_registry=ToolRegistry())
+    hist = NormalizedEvidence.create(EvidenceSource.DEPLOYMENTS, EvidenceType.DEPLOYMENT_EVENT, "deploy",
+                                     {"service": "s", "version": "3.3.0", "deployed_at": now - 60}, "q", "c")
+    diff = NormalizedEvidence.create(EvidenceSource.DEPLOYMENTS, EvidenceType.DEPLOYMENT_EVENT, "diff",
+                                     {"service": "s", "current_version": "3.3.0", "deployed_at": now - 60}, "q", "c")
+    inv._process_tool_evidence(hs, [hist], "inspect_deployment_history", "s", now)
+    inv._process_tool_evidence(hs, [diff], "compare_versions", "s", now)
+    assert hs.hypotheses[0].confidence == 0.5  # 0.25 + one credit of 0.25, not two

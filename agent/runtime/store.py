@@ -308,7 +308,6 @@ class RCAIStore:
         with self.tx() as c:
             c.execute("INSERT INTO approvals(approval_id, investigation_id, action_hash, proposal_json, status, created_at) VALUES(?,?,?,?, 'PENDING', ?)",
                       (approval_id, investigation_id, action_hash, canonical_json(proposal), time.time()))
-            self._append_event(c, investigation_id, "APPROVAL_REQUESTED", {"approval_id": approval_id, "action_hash": action_hash})
         return approval_id
 
     def get_approval(self, approval_id: str) -> Optional[Dict[str, Any]]:

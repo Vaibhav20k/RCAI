@@ -32,6 +32,7 @@ class Hypothesis(BaseModel):
     supporting_evidence: List[str] = Field(default_factory=list, description="List of supporting evidence IDs")
     contradicting_evidence: List[str] = Field(default_factory=list, description="List of contradicting evidence IDs")
     next_action: Optional[str] = None
+    credited_facts: List[str] = Field(default_factory=list, description="Fact keys already counted, to avoid double counting")
     created_at: float = Field(default_factory=time.time)
     updated_at: float = Field(default_factory=time.time)
 

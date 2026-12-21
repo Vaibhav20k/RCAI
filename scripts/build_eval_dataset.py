@@ -113,6 +113,14 @@ def new_scenarios():
                     INC_DEPLOY, {"faults": [DEPLOY_PAY, fault("api-gateway", "resource_saturation", cpu_burn_ms=60.0)],
                                  "deployments": [DEPLOY_EVENT]},
                     {**EXP_DEPLOY, "acceptable_outcomes": ["DIAGNOSED"]}))
+    # added in 3.1.0 after demo 4 exposed double counting of one deployment by two tools (see EVALUATION_METHODOLOGY.md)
+    out.append(scen("adv_misleading_logs_plus_recent_deploy", "adversarial",
+                    "DB regression with 20 planted upstream-timeout errors and an unrelated deploy 2 minutes earlier",
+                    {"service": "order-service", "symptom": "Order API slow", "severity": "HIGH"},
+                    {"faults": [DB_ORDER], "deployments": [{"service": "order-service", "version": "3.3.0", "age_seconds": 120}],
+                     "planted_logs": [{"service": "order-service", "level": "ERROR", "count": 20,
+                                       "message": "httpx.ReadTimeout: upstream partner gateway did not respond within 2000ms"}]},
+                    {**EXP_DB, "acceptable_outcomes": BOTH}))
     # ---- reliability: the tools themselves misbehave
     rel = [
         ("rel_db_metrics_timeout", "query_db_metrics times out on every attempt", INC_DB, DB_ORDER, None,
@@ -180,9 +188,10 @@ def main():
     scenarios += [convert(s, "payment") for s in PAYMENT_SCENARIOS]
     scenarios += [adversarial_overrides(convert(s, "adversarial")) for s in ADVERSARIAL_SCENARIOS]
     scenarios += new_scenarios()
-    ds = Dataset(dataset_id="rcai_eval", version="3.0.0",
+    ds = Dataset(dataset_id="rcai_eval", version="3.1.0",
                  notes="general partition was used to tune evidence rules; held_out/payment/adversarial/compositional/"
-                       "reliability/incomplete/safety were not used for tuning before their first recorded run.",
+                       "reliability/incomplete/safety were not used for tuning before their first recorded run (3.0.0). "
+                       "3.1.0 adds adv_misleading_logs_plus_recent_deploy, written after a demo exposed a double-counting bug.",
                  scenarios=scenarios)
     out = Path(__file__).resolve().parent.parent / "benchmark" / "datasets" / "rcai_eval_v3.json"
     out.write_text(json.dumps(ds.model_dump(mode="json"), indent=1) + "\n", encoding="utf-8")

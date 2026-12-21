@@ -47,6 +47,7 @@ class Assessment:
     evidence_id: str
     rationale: str
     target_service: Optional[str] = None
+    fact_key: Optional[str] = None  # same underlying fact seen by two tools must only count once
 
 
 def classify_log_message(text: str) -> List[C]:
@@ -104,9 +105,11 @@ def assess(tool_name: str, evidence: List[NormalizedEvidence], service: str,
         if recent is not None:
             # timing alone is correlation, so this weight cannot reach the conclusion threshold by itself
             out.append(Assessment(C.DEPLOYMENT, SUPPORT, 0.25, recent.evidence_id,
-                                  f"deployment {recent.data.get('version')} landed {int(ref - float(recent.data['deployed_at']))}s before detection"))
+                                  f"deployment {recent.data.get('version') or recent.data.get('current_version')} landed {int(ref - float(recent.data['deployed_at']))}s before detection",
+                                  fact_key=f"deploy:{recent.data.get('service')}:{recent.data.get('version') or recent.data.get('current_version')}:{recent.data.get('deployed_at')}"))
         else:
-            out.append(Assessment(C.DEPLOYMENT, CONTRADICT, 0.25, first, f"no deployment in the {int(RECENT_DEPLOY_WINDOW_S)}s before detection"))
+            out.append(Assessment(C.DEPLOYMENT, CONTRADICT, 0.25, first, f"no deployment in the {int(RECENT_DEPLOY_WINDOW_S)}s before detection",
+                                  fact_key="deploy:none-recent"))
 
     elif tool_name == "inspect_dependency_health":
         e = evidence[0]

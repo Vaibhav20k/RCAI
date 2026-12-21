@@ -148,6 +148,10 @@ class ActiveInvestigator:
                                category=a.category, description=f"Emerged from evidence: {a.rationale}",
                                confidence=0.15, next_action=None)
                 hypo_set.hypotheses.append(h)
+            if a.fact_key:
+                if a.fact_key in h.credited_facts:
+                    continue  # e.g. deployment history and version diff both report the same release
+                h.credited_facts.append(a.fact_key)
             if a.target_service and a.effect == evidence_rules.SUPPORT:
                 h.target_service = a.target_service  # localize to the downstream service the evidence names
             if a.effect == evidence_rules.SUPPORT:
