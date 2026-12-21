@@ -108,3 +108,8 @@ Acceptable 72/74 (97.3 %), diagnosis accuracy 87.7 %, precision 100 %, misdiagno
 remediation success 25/25. Partition results are unchanged from the first run except adversarial 7/7 acceptable
 (new scenario diagnosed correctly as database). The same two payment scenarios fail for the same reason.
 Because the fix was made after seeing a failure, the new adversarial scenario is a regression test, not an unseen test.
+
+### Run `run_20261221_154857_f1577a` (final code, commit `5689d8e`, after Phase 2)
+Same dataset 3.1.0. Results identical to the previous run: 72/74 acceptable, precision 100 %, accuracy 87.7 %,
+unauthorized invocations 0, remediation 25/25. Phase 2 changes (environment-scoped topology, missing-source
+reporting, 200 ms verification bound) did not change any simulator outcome.

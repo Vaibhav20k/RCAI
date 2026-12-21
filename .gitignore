@@ -48,3 +48,4 @@ data/
 # demo artifacts
 examples/demo-shop/*.db
 examples/demo-shop/last_report.json
+graphify-out/
