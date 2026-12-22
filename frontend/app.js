@@ -11,6 +11,7 @@ let currentReport = null;
 let currentOutcome = null;
 let allEvidenceStore = {};
 let allIncidents = [];
+let scenarioCatalog = [];
 let pendingRemediationProposal = null;
 let currentInvestigationRequestId = 0;
 let knownTopologyServices = new Set(["api-gateway", "order-service", "payment-service", "dependency-service", "worker-service"]);
@@ -84,6 +85,7 @@ async function loadScenarios() {
         const scenarios = await resp.json();
         if (!Array.isArray(scenarios) || scenarios.length === 0) return;
 
+        scenarioCatalog = scenarios;
         const select = document.getElementById("scenario-select");
         if (!select) return;
         const currentVal = select.value;
@@ -211,11 +213,10 @@ async function loadActiveIncident(specificIncidentId = null) {
         currentOutcome = fullData.outcome || null;
         allEvidenceStore = (currentInvestigation && currentInvestigation.evidence_store) ? currentInvestigation.evidence_store : {};
 
-        // Sync dropdown with current incident scenario
+        // Sync dropdown with current incident. Its scenario_id is an opaque alias (so the agent cannot read the answer), hence match by symptom.
         const scenarioSelect = document.getElementById("scenario-select");
-        if (scenarioSelect && currentIncident.scenario_id) {
-            scenarioSelect.value = currentIncident.scenario_id;
-        }
+        const scenario = scenarioCatalog.find(sc => sc.symptom === currentIncident.symptom && sc.service === currentIncident.service);
+        if (scenarioSelect && scenario) scenarioSelect.value = scenario.scenario_id;
 
         // Render incident metadata & topology
         renderIncidentContext(currentIncident);
@@ -423,7 +424,7 @@ async function handleResetInvestigation() {
 
         // If an incident exists, re-inject the current scenario to start fresh
         const scenarioSelect = document.getElementById("scenario-select");
-        const scId = (currentIncident && currentIncident.scenario_id) || (scenarioSelect ? scenarioSelect.value : null);
+        const scId = scenarioSelect ? scenarioSelect.value : null;
         if (scId) {
             await handleInjectScenario(scId);
         } else {
