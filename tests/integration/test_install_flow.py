@@ -1,4 +1,5 @@
 # Integration Tests for Stage C: Zero-Friction Install Experience
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -102,20 +103,26 @@ def test_install_script_dry_run_execution():
     assert "Database-like services detected: [postgres]" in stdout
     assert "[DRY-RUN] Discovery completed" in stdout
 
-def test_install_script_auto_confirm_flag():
+def test_install_script_auto_confirm_flag(tmp_path):
     """
     Tests install.sh with -y flag:
     - Verifies non-interactive execution proceeds without prompting user
+    - Uses a stand-in docker command, so no real containers are built or started
     """
     install_script = REPO_ROOT / "install.sh"
     sample_compose = REPO_ROOT / "examples" / "sample-app" / "docker-compose.yml"
 
-    cmd = [str(install_script), "-f", str(sample_compose), "-y"]
-    proc = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO_ROOT))
+    fake_docker = tmp_path / "docker"
+    fake_docker.write_text('#!/bin/sh\necho "docker $*"\n', encoding="utf-8", newline="\n")
+    fake_docker.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
 
-    # Should exit cleanly (either launching if docker is present, or gracefully warning)
+    cmd = [str(install_script), "-f", str(sample_compose), "-y"]
+    proc = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO_ROOT), env=env)
+
     assert proc.returncode == 0, f"install.sh with -y failed: {proc.stderr}"
     assert "Discovered 3 services: [web, api, postgres]" in proc.stdout
+    assert "docker-compose.snippet.yml up -d" in proc.stdout
 
 def test_topology_scrape_config_api_endpoint():
     """
