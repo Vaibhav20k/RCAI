@@ -81,3 +81,20 @@ def test_console_opens_in_simple_view_and_is_never_served_stale():
     assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
     assert 'id="simple-home"' in r.text and '<body class="simple">' in r.text
     assert TestClient(app).get("/simple.js").status_code == 200
+
+
+def test_render_config_lets_the_hosted_console_call_the_api():
+    import re
+    from pathlib import Path
+    from fastapi import FastAPI
+    from fastapi.middleware.cors import CORSMiddleware
+    text = (Path(__file__).parents[2] / "render.yaml").read_text(encoding="utf-8")
+    origin = re.search(r"ALLOWED_ORIGINS\s+value: (\S+)", text).group(1)
+    assert origin.startswith("https://")  # the API drops "*", which would lock the hosted console out
+    options = next(m.kwargs for m in app.user_middleware if m.cls is CORSMiddleware)
+    hosted = FastAPI()
+    hosted.add_middleware(CORSMiddleware, **{**options, "allow_origins": [origin]})
+    for method in ("GET", "POST", "PUT"):
+        r = TestClient(hosted).options("/", headers={"Origin": origin, "Access-Control-Request-Method": method,
+                                                     "Access-Control-Request-Headers": "content-type,x-api-key"})
+        assert r.status_code == 200, (method, r.text)

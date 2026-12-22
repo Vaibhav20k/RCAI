@@ -11,4 +11,4 @@ services:
       - key: PYTHON_VERSION
         value: 3.11.0
       - key: ALLOWED_ORIGINS
-        value: "*"
+        value: https://rcai-six.vercel.app  # "*" is ignored by the API

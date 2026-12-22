@@ -43,7 +43,7 @@ app.include_router(env_router)
 
 origins = [o for o in settings.ALLOWED_ORIGINS if o != "*"]
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
-                   allow_methods=["GET", "POST"], allow_headers=["Content-Type", "X-API-Key", "Authorization", "Idempotency-Key", "X-Request-ID"])
+                   allow_methods=["GET", "POST", "PUT"], allow_headers=["Content-Type", "X-API-Key", "Authorization", "Idempotency-Key", "X-Request-ID"])
 
 
 @app.middleware("http")
