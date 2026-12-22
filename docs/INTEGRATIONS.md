@@ -62,7 +62,7 @@ shapes (`integrations/env_tools.py`). The orchestrator scopes policy/playbook va
 1. Generate a secret key once and set it for RCAI (needed only if you store credentials):
    `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` -> `RCAI_SECRET_KEY`.
    Several comma-separated keys = rotation (first encrypts, all decrypt; `EnvironmentManager.rotate_all_secrets()`).
-2. Register: `POST /api/v1/environments` (API key) or the console's ENVIRONMENTS tab. Store the returned ingest token.
+2. Register: `POST /api/v1/environments` (API key) or the console's CHECK YOUR WEBSITE tab. Store the returned ingest token.
 3. Send logs: SDK handler, `POST /api/v1/ingest/logs` with `X-RCAI-Ingest-Token`, a file upload, or configure a provider.
 4. Send change events from CI: `POST /api/v1/environments/{id}/changes` (same token) and set `change_tracking.enabled`.
 5. `POST /api/v1/environments/{id}/test` to check connectivity; status appears in the console.
@@ -117,7 +117,7 @@ SDK; RCAI was told nothing about the injected fault.
 | `db_down` | 40 x 500 | database on shop-api, score 0.84 | yes |
 | `dependency_timeout` (gateway sleeps 3 s per charge) | 20 x 502, 20 x 200 | INSUFFICIENT_EVIDENCE: logs blamed the gateway, but its /health probe was fast and healthy, so the evidence conflicted | abstained (no wrong claim); see limitation below |
 
-The console's ENVIRONMENTS tab showed these environments, their logs, health and reports from the same data.
+The console's CHECK YOUR WEBSITE tab showed these environments, their logs, health and reports from the same data.
 
 ## Walkthrough
 ```bash
