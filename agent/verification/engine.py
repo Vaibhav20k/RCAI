@@ -129,6 +129,7 @@ class RootCauseVerifier:
             HypothesisCategory.DEPENDENCY: "Engage partner dependency gateway circuit breaker",
             HypothesisCategory.RESOURCE: f"Scale replicas / restart workers for {decision.root_cause_service}",
             HypothesisCategory.QUEUE: f"Scale queue consumer workers for {decision.root_cause_service}",
+            HypothesisCategory.AVAILABILITY: f"Check whether {decision.root_cause_service} is running and its hosting, DNS and TLS are healthy",
             HypothesisCategory.UNKNOWN: "Escalate to on-call engineer with collected audit telemetry"
         }
 

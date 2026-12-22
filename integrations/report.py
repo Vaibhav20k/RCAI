@@ -25,6 +25,11 @@ FIX_TEMPLATES = {
               "Queue depth drains and consumer lag falls.",
               "Faster draining can overload downstream systems.",
               "Return consumer count to normal once lag is zero."),
+    "availability": ("Check the hosting dashboard (is the deployment or process running?), then DNS, the TLS certificate and the CDN; "
+                     "redeploy or restart the last good version if the app crashed.",
+                     "The health URL answers 2xx again within normal latency.",
+                     "A redeploy briefly serves the old version; a restart drops in-flight requests.",
+                     "Promote the previous deployment again if the redeploy does not recover it."),
 }
 
 
@@ -60,6 +65,16 @@ def build_report(rec) -> Dict[str, Any]:
             "rollback_strategy": (pb.reversal_procedure if pb else rollback) or rollback,
             "verification_criteria": "health probe passes and error logs in the verification window fall below 10% of the pre-remediation count",
             "executable_here": rec.approval_id is not None,
+        }
+    elif d and not d.is_unknown and d.root_cause_category.value in FIX_TEMPLATES:
+        # no catalogue playbook fits (e.g. a site outage): still tell the human what to do; nothing is executable here
+        fix, impact, side, rollback = FIX_TEMPLATES[d.root_cause_category.value]
+        remediation = {
+            "problem": d.description, "supporting_evidence": d.supporting_evidence_ids, "suggested_fix": fix,
+            "catalogue_action": "none (manual)", "parameters": {}, "expected_impact": impact, "potential_side_effects": side,
+            "risk": "decided by the operator", "rollback_strategy": rollback,
+            "verification_criteria": "health probe passes and error logs in the verification window fall below 10% of the pre-remediation count",
+            "executable_here": False,
         }
     return {
         "investigation_id": rec.investigation_id, "phase": rec.phase.value,

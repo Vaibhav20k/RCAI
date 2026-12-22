@@ -104,7 +104,8 @@ class EnvironmentManager:
                 return self._services[env_id]
             ctx = self.context(env_id)
             reg = build_env_registry(ctx)
-            services = lambda: ctx.services() or {ctx.cfg.get("app_name", "app")}  # noqa: E731
+            # the registered app and declared services always count, even before any of their logs arrive
+            services = lambda: set(ctx.services()) | {ctx.cfg.get("app_name", "app")} | set(ctx.cfg.get("services") or [])  # noqa: E731
             policy = PolicyEngine()
             rem = None
             wh = (ctx.cfg.get("remediation") or {}).get("webhook_url")
@@ -120,6 +121,8 @@ class EnvironmentManager:
                 executor=ToolExecutor(reg, store=self.store), max_tool_calls=int((ctx.cfg.get("budget") or {}).get("max_tool_calls", 10)),
                 topology_services=services, scope_topology=True,
                 db_services=lambda: set(ctx.cfg.get("database_services") or ([ctx.cfg.get("app_name")] if ctx.cfg.get("database_type") else [])),
+                # the app is probed over its URL, so "the site itself is down" becomes a hypothesis it can test
+                edge_services=lambda: {ctx.cfg.get("app_name", "app")} if ctx.cfg.get("url") else set(),
                 environment_id=env_id)
             self._services[env_id] = svc
             return svc

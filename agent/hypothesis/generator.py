@@ -6,7 +6,7 @@ from observability.models import NormalizedEvidence
 from agent.llm.models import HypothesisGenerationResponseSchema
 from agent.llm.interface import BaseLLMBackend, llm_infer
 from backend.config import get_settings
-from discovery.registry import get_current_topology, is_service_db_related, is_service_queue_related
+from discovery.registry import get_current_topology, is_service_db_related, is_service_edge_probed, is_service_queue_related
 
 class HypothesisGenerator:
     @staticmethod
@@ -34,6 +34,7 @@ class HypothesisGenerator:
 
         target_is_db = is_service_db_related(incident.service) or has_db_evidence
         target_is_queue = is_service_queue_related(incident.service) or has_queue_evidence
+        target_is_edge = is_service_edge_probed(incident.service)
 
         if use_llm:
             evidence_summary = ""
@@ -45,6 +46,8 @@ class HypothesisGenerator:
                 capabilities.append("database query latency or connection exhaustion")
             if target_is_queue:
                 capabilities.append("asynchronous queue backlog or worker starvation")
+            if target_is_edge:
+                capabilities.append("endpoint availability (site down, 5xx, DNS/TLS or hosting outage)")
 
             node_info = f" (Role: {target_node.service_type})" if target_node else ""
             prompt = (
@@ -152,6 +155,19 @@ class HypothesisGenerator:
                     category=HypothesisCategory.QUEUE,
                     description=f"Asynchronous queue backlog or stuck message consumer impacting {target_service}",
                     confidence=0.15,
+                    next_action="inspect_service_health"
+                )
+            )
+
+        # 6. Availability (only for registered applications RCAI can probe over HTTP)
+        if target_is_edge:
+            candidates.append(
+                Hypothesis(
+                    incident_id=incident.incident_id,
+                    target_service=target_service,
+                    category=HypothesisCategory.AVAILABILITY,
+                    description=f"{target_service} itself is unreachable or returning errors (process down, crash, DNS/TLS or hosting outage)",
+                    confidence=0.25,
                     next_action="inspect_service_health"
                 )
             )

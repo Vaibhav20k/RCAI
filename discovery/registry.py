@@ -182,6 +182,12 @@ import contextvars
 # validate targets against that environment's services instead of the simulator topology.
 topology_override: contextvars.ContextVar = contextvars.ContextVar("rcai_topology_override", default=None)
 db_services_override: contextvars.ContextVar = contextvars.ContextVar("rcai_db_services_override", default=None)
+# services RCAI can probe over HTTP from outside; empty for the simulator, so it never raises availability hypotheses
+edge_services_override: contextvars.ContextVar = contextvars.ContextVar("rcai_edge_services_override", default=None)
+
+
+def is_service_edge_probed(service_name: str) -> bool:
+    return bool(service_name) and service_name in (edge_services_override.get() or set())
 
 
 def get_current_topology_services() -> Set[str]:

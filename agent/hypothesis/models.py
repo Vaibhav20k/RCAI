@@ -11,6 +11,7 @@ class HypothesisCategory(str, Enum):
     DEPENDENCY = "dependency"
     RESOURCE = "resource"
     QUEUE = "queue"
+    AVAILABILITY = "availability"  # the endpoint itself is unreachable or erroring (registered websites only)
     CONFIG = "config"
     UNKNOWN = "unknown"
 

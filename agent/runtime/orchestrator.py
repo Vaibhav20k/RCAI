@@ -99,7 +99,8 @@ class InvestigationService:
                  max_tool_calls: int = 12, confidence_threshold: float = 0.70, decision_margin: float = 0.20,
                  topology_services: Optional[Callable[[], Set[str]]] = None, workers: int = 4,
                  owner_id: Optional[str] = None, scope_topology: bool = False,
-                 db_services: Optional[Callable[[], Set[str]]] = None, environment_id: Optional[str] = None):
+                 db_services: Optional[Callable[[], Set[str]]] = None, environment_id: Optional[str] = None,
+                 edge_services: Optional[Callable[[], Set[str]]] = None):
         self.store = store
         self.registry = registry
         self.llm_backend = llm_backend
@@ -122,6 +123,7 @@ class InvestigationService:
         self.topology_services = topology_services
         self.scope_topology = scope_topology  # real environments: policy/playbooks validate against this env's services
         self.db_services = db_services
+        self.edge_services = edge_services
         self.environment_id = environment_id
         self.owner_id = owner_id or f"worker-{os.getpid()}-{uuid.uuid4().hex[:6]}"
         self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers, thread_name_prefix="rcai-inv")
@@ -190,14 +192,16 @@ class InvestigationService:
     def advance(self, investigation_id: str) -> Phase:
         if not self.scope_topology:
             return self._advance(investigation_id)
-        from discovery.registry import db_services_override, topology_override
+        from discovery.registry import db_services_override, edge_services_override, topology_override
         t1 = topology_override.set(self.topology_services())
         t2 = db_services_override.set(self.db_services() if self.db_services else set())
+        t3 = edge_services_override.set(self.edge_services() if self.edge_services else set())
         try:
             return self._advance(investigation_id)
         finally:
             topology_override.reset(t1)
             db_services_override.reset(t2)
+            edge_services_override.reset(t3)
 
     def _advance(self, investigation_id: str) -> Phase:
         row = self.store.load_investigation(investigation_id)

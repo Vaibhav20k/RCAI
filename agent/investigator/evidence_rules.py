@@ -36,6 +36,7 @@ THRESHOLDS = {
     "dependency_p95_ms_high": 120.0,
     "queue_depth_high": 1000.0,
     "p95_latency_ms_high": 150.0,
+    "edge_latency_ms_high": 3000.0,  # whole-page HTTP probe over the internet, not an in-cluster call
 }
 
 
@@ -127,6 +128,16 @@ def assess(tool_name: str, evidence: List[NormalizedEvidence], service: str,
 
     elif tool_name == "inspect_service_health":
         for e in evidence:
+            if "url" in e.data and "is_up" in e.data:  # external HTTP probe of a registered application
+                what = e.data.get("status_code") or e.data.get("error_class") or "no response"
+                if not e.data["is_up"]:
+                    out.append(Assessment(C.AVAILABILITY, SUPPORT, 0.5, e.evidence_id, f"HTTP probe of {e.data['url']} failed: {what}"))
+                elif float(e.data.get("latency_ms") or 0) >= THRESHOLDS["edge_latency_ms_high"]:
+                    out.append(Assessment(C.AVAILABILITY, SUPPORT, 0.2, e.evidence_id,
+                                          f"HTTP probe answered {what} but took {e.data.get('latency_ms')} ms"))
+                else:
+                    out.append(Assessment(C.AVAILABILITY, CONTRADICT, 0.3, e.evidence_id,
+                                          f"HTTP probe answered {what} in {e.data.get('latency_ms')} ms"))
             depth = e.data.get("queue_depth")
             if depth is None:
                 continue
@@ -168,7 +179,7 @@ TOOL_INFORMS: Dict[str, List[C]] = {
     "inspect_deployment_history": [C.DEPLOYMENT],
     "compare_versions": [C.DEPLOYMENT],
     "inspect_dependency_health": [C.DEPENDENCY],
-    "inspect_service_health": [C.QUEUE],
+    "inspect_service_health": [C.QUEUE, C.AVAILABILITY],
     "query_logs": [C.DATABASE, C.DEPENDENCY, C.RESOURCE, C.QUEUE, C.DEPLOYMENT],
     "query_traces": [C.DEPENDENCY],
 }

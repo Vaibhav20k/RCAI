@@ -1,6 +1,7 @@
 # LLM-Driven Playbook Selector with Strict Catalogue and Safety Validation
 from typing import Dict, Any, List, Optional, Tuple
 from agent.verification.models import RootCauseDecision
+from agent.hypothesis.models import HypothesisCategory
 from backend.incidents.models import AgentIncidentView
 from agent.policies.models import RemediationProposal, RemediationActionType, RemediationRiskLevel
 from agent.playbooks.catalogue import PlaybookCatalogue, global_playbook_catalogue
@@ -23,6 +24,10 @@ class PlaybookSelector:
         # If root cause is unknown, cannot recommend automated playbook -> escalate to human
         if decision.is_unknown or decision.root_cause_service == "UNKNOWN":
             return None, "Root cause is UNKNOWN or unproven. Automated remediation blocked; escalated to human SRE."
+
+        # An outage seen from outside says the app is unreachable, not why: no catalogue action is safe to pick blindly
+        if decision.root_cause_category == HypothesisCategory.AVAILABILITY:
+            return None, "Endpoint unavailable; the cause behind the outage is not established. Escalated to a human with manual steps."
 
         # Validate target service against active topology
         valid_services = get_current_topology_services()
