@@ -7,9 +7,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=3">
+    <link rel="stylesheet" href="simple.css?v=7">
 </head>
-<body>
+<body class="simple">
     <!-- Top Instrument Header -->
     <header class="inst-header">
         <div class="header-brand">
@@ -23,8 +24,34 @@
                 </div>
             </div>
         </div>
+        <button id="mode-toggle" type="button">Advanced view</button>
+    </header>
 
+    <!-- Simple view (default): the technical tabs below are shown in Advanced view -->
+    <main id="simple-home">
+        <h2>Is your website working?</h2>
+        <p class="lead">Paste its address. If something is broken, RCAI looks for the reason.</p>
+        <form id="s-form" class="s-row" novalidate>
+            <input id="s-url" type="text" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" aria-label="Website address" placeholder="example.com">
+            <button class="s-btn main">Check website</button>
+        </form>
+        <p id="s-message" role="status"></p>
+        <section id="s-current" class="s-card" aria-label="Website result" hidden></section>
+        <details id="s-others" hidden><summary id="s-others-count"></summary><div id="s-others-list"></div></details>
+    </main>
 
+    <!-- Top Instrument Navigation -->
+    <nav class="inst-nav">
+        <button class="nav-item active" data-tab="tab-environments">CHECK YOUR WEBSITE</button>
+        <button class="nav-item" data-tab="tab-investigation">INVESTIGATION CONSOLE</button>
+        <button class="nav-item" data-tab="tab-incidents">INCIDENT REPOSITORY</button>
+        <button class="nav-item" data-tab="tab-evidence">EVIDENCE &amp; PROVENANCE</button>
+        <button class="nav-item" data-tab="tab-benchmarks">EVALUATION</button>
+        <button class="nav-item" data-tab="tab-about">ABOUT RCAI</button>
+    </nav>
+
+    <!-- TAB 1: Main Investigation Console -->
+    <main id="tab-investigation" class="tab-panel">
         <div class="header-tools">
             <div class="scenario-inject-bar">
                 <label for="scenario-select" class="bar-label">FAULT SCENARIO:</label>
@@ -52,20 +79,7 @@
                 THEME: TERMINAL
             </button>
         </div>
-    </header>
 
-    <!-- Top Instrument Navigation -->
-    <nav class="inst-nav">
-        <button class="nav-item active" data-tab="tab-investigation">INVESTIGATION CONSOLE</button>
-        <button class="nav-item" data-tab="tab-incidents">INCIDENT REPOSITORY</button>
-        <button class="nav-item" data-tab="tab-evidence">EVIDENCE &amp; PROVENANCE</button>
-        <button class="nav-item" data-tab="tab-benchmarks">EVALUATION</button>
-        <button class="nav-item" data-tab="tab-environments">ENVIRONMENTS</button>
-        <button class="nav-item" data-tab="tab-about">ABOUT RCAI</button>
-    </nav>
-
-    <!-- TAB 1: Main Investigation Console -->
-    <main id="tab-investigation" class="tab-panel active">
         <!-- 4-Cell KPI Strip -->
         <section class="kpi-strip">
             <div class="kpi-cell">
@@ -390,7 +404,36 @@
     </main>
 
     <!-- TAB 5: Technical About RCAI Architecture & Theory -->
-    <main id="tab-environments" class="tab-panel">
+    <main id="tab-environments" class="tab-panel active">
+        <form class="panel" id="env-form" novalidate>
+            <h2 class="panel-tag" style="font-size:16px;">CHECK YOUR WEBSITE</h2>
+            <p class="panel-subtext" style="font-size:13px;">Paste the address and press the button. That is all you need.</p>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+                <input id="env-f-url" class="select-control" type="text" inputmode="url" autocapitalize="none" spellcheck="false" aria-label="Website address" placeholder="https://example.com" style="flex:1 1 260px; min-width:0; min-height:42px; padding:0 12px; font-size:15px;">
+                <button id="btn-env-create" class="btn btn-amber">CHECK WEBSITE</button>
+            </div>
+            <p id="env-check-result" role="status" style="font-size:15px; margin-top:10px;"></p>
+            <details style="margin-top:6px;"><summary class="mono" style="cursor:pointer;">MORE OPTIONS (NOT NEEDED FOR A PLAIN WEBSITE)</summary>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px; margin-top:8px; font-size:12px;">
+                    <label>Name <input id="env-f-name" class="select-control" placeholder="(uses the address)"></label>
+                    <label>Application <input id="env-f-app" class="select-control" placeholder="checkout-api"></label>
+                    <label>Type <select id="env-f-type" class="select-control"><option>production</option><option>staging</option><option>local</option></select></label>
+                    <label>Technology <input id="env-f-tech" class="select-control" placeholder="python/fastapi"></label>
+                    <label>Platform <input id="env-f-platform" class="select-control" placeholder="kubernetes"></label>
+                    <label>Log source <select id="env-f-logs" class="select-control"><option value="push">push (ingest API / upload)</option><option value="loki">Grafana Loki</option><option value="elasticsearch">Elasticsearch / OpenSearch</option><option value="datadog">Datadog</option></select></label>
+                    <label>Log source URL <input id="env-f-logs-url" class="select-control" placeholder="http://loki:3100"></label>
+                    <label>Prometheus URL <input id="env-f-prom" class="select-control" placeholder="(optional)"></label>
+                    <label>Database type <input id="env-f-db" class="select-control" placeholder="postgres"></label>
+                    <label>Services (comma separated, optional) <input id="env-f-services" class="select-control" placeholder="web, chat-api"></label>
+                    <label>Health path <input id="env-f-health" class="select-control" placeholder="(uses the address), e.g. /health"></label>
+                    <label>Check every (seconds, blank = off) <input id="env-f-interval" class="select-control" type="number" min="15" placeholder="60"></label>
+                    <label>Dependencies (name=url, one per line) <textarea id="env-f-deps" class="select-control" rows="2" placeholder="chat-api=https://example.com/api/chat"></textarea></label>
+                    <label style="display:flex; gap:6px; align-items:center;"><input id="env-f-private" type="checkbox"> Allow localhost / private network target (admin only)</label>
+                </div>
+                <p class="panel-subtext">What each level needs: public checks need a URL; authenticated checks need a test account token (stored encrypted); internal diagnosis needs logs (push or provider), metrics (Prometheus) and a change feed (POST /changes). Private and localhost URLs are blocked unless you tick the admin checkbox; the ports in your URLs are then the only extra ports allowed.</p>
+            </details>
+        </form>
+
         <div class="panel">
             <div class="panel-header-flex" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
                 <div>
@@ -402,21 +445,24 @@
             </div>
             <div id="env-banner" class="hidden" style="padding:8px 12px; font-size:12px; border-radius:4px; margin-top:6px;"></div>
             <div class="table-container"><table class="inst-table"><tbody id="env-detail"><tr><td class="empty-state">No environment registered yet.</td></tr></tbody></table></div>
-            <details style="margin-top:10px;"><summary class="mono" style="cursor:pointer;">REGISTER ENVIRONMENT</summary>
-                <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px; margin-top:8px; font-size:12px;">
-                    <label>Name <input id="env-f-name" class="select-control" placeholder="checkout-staging"></label>
-                    <label>Application <input id="env-f-app" class="select-control" placeholder="checkout-api"></label>
-                    <label>URL <input id="env-f-url" class="select-control" placeholder="https://staging.example.com"></label>
-                    <label>Type <select id="env-f-type" class="select-control"><option>staging</option><option>production</option><option>local</option></select></label>
-                    <label>Technology <input id="env-f-tech" class="select-control" placeholder="python/fastapi"></label>
-                    <label>Platform <input id="env-f-platform" class="select-control" placeholder="kubernetes"></label>
-                    <label>Log source <select id="env-f-logs" class="select-control"><option value="push">push (ingest API / upload)</option><option value="loki">Grafana Loki</option><option value="elasticsearch">Elasticsearch / OpenSearch</option><option value="datadog">Datadog</option></select></label>
-                    <label>Log source URL <input id="env-f-logs-url" class="select-control" placeholder="http://loki:3100"></label>
-                    <label>Prometheus URL <input id="env-f-prom" class="select-control" placeholder="(optional)"></label>
-                    <label>Database type <input id="env-f-db" class="select-control" placeholder="postgres"></label>
+            <details id="env-actions" style="margin-top:10px;" open><summary class="mono" style="cursor:pointer;">ACTIONS FOR SELECTED ENVIRONMENT</summary>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(380px,1fr)); gap:10px; margin-top:8px; font-size:12px;">
+                    <div><button id="btn-env-health" class="btn btn-secondary">RUN HEALTH CHECK</button>
+                        <button id="btn-env-rotate" class="btn btn-secondary">NEW INGEST TOKEN</button></div>
+                    <div style="display:flex; gap:6px;"><input id="env-a-path" class="select-control" placeholder="path, e.g. / or /api/chat">
+                        <button id="btn-env-diag" class="btn btn-secondary">HTTP DIAGNOSTICS</button></div>
+                    <div style="display:flex; gap:6px;"><input id="env-a-file" type="file" class="select-control" accept=".log,.txt,.json,.jsonl,.csv,.gz">
+                        <input id="env-a-service" class="select-control" placeholder="service (optional)">
+                        <button id="btn-env-upload" class="btn btn-secondary">UPLOAD LOGS</button></div>
+                    <div style="display:flex; gap:6px;"><input id="env-a-symptom" class="select-control" placeholder="symptom, e.g. homepage returns 500">
+                        <button id="btn-env-investigate" class="btn btn-amber">INVESTIGATE</button></div>
+                    <div style="display:flex; gap:6px;"><select id="env-a-secret-name" class="select-control">
+                            <option>loki_token</option><option>es_api_key</option><option>es_password</option><option>datadog_api_key</option>
+                            <option>datadog_app_key</option><option>prometheus_token</option><option>remediation_webhook_secret</option></select>
+                        <input id="env-a-secret" type="password" class="select-control" placeholder="value (stored encrypted)" autocomplete="off">
+                        <button id="btn-env-secret" class="btn btn-secondary">SAVE CREDENTIAL</button></div>
                 </div>
-                <p class="panel-subtext">What each level needs: public checks need a URL; authenticated checks need a test account token (stored encrypted); internal diagnosis needs logs (push or provider), metrics (Prometheus) and a change feed (POST /changes). Private/internal URLs must be enabled by an administrator via the API (network.allow_private_targets).</p>
-                <button id="btn-env-create" class="btn btn-amber">REGISTER</button>
+                <pre id="env-a-out" class="mono hidden" style="white-space:pre-wrap; font-size:11px; max-height:300px; overflow:auto; background:var(--surface-2); padding:10px; margin-top:8px;"></pre>
             </details>
         </div>
 
@@ -935,7 +981,8 @@
         </div>
     </div>
 
-    <script src="app.js"></script>
-    <script src="environments.js"></script>
+    <script src="app.js?v=7"></script>
+    <script src="environments.js?v=5"></script>
+    <script src="simple.js?v=7"></script>
 </body>
 </html>

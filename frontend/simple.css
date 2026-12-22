@@ -1,0 +1,48 @@
+/* Simple view: one address box, one answer. body.simple hides the technical screens; nothing is removed. */
+body.simple .inst-nav, body.simple .tab-panel, body.simple .brand-meta { display: none; }
+body:not(.simple) #simple-home { display: none; }
+
+#simple-home { width: 100%; max-width: 680px; margin: 0 auto; padding: 56px 20px 80px; font-size: 16px; line-height: 1.55; }
+#simple-home h2 { font-size: clamp(26px, 5vw, 34px); line-height: 1.2; font-weight: 600; }
+#simple-home .lead { color: var(--text-secondary); margin: 8px 0 24px; }
+.s-row { display: flex; gap: 10px; flex-wrap: wrap; }
+#simple-home input { flex: 1 1 240px; min-width: 0; min-height: 48px; padding: 0 14px; font: inherit; color: var(--text-primary);
+    background: var(--surface-1); border: 1px solid var(--border-hover); border-radius: var(--radius-md); }
+#simple-home input::placeholder { color: var(--text-secondary); }
+.s-btn { min-height: 48px; padding: 0 20px; font: 600 16px var(--font-ui); border-radius: var(--radius-md); cursor: pointer;
+    color: var(--text-primary); background: transparent; border: 1px solid var(--border-hover); }
+.s-btn.main { background: var(--accent); border-color: var(--accent); color: #000; }
+.s-btn:hover:not(:disabled) { border-color: var(--accent); }
+.s-btn.main:hover:not(:disabled) { background: var(--accent-hover); }
+.s-btn:disabled { opacity: .6; cursor: wait; }
+.s-btn:focus-visible, #simple-home input:focus-visible, #simple-home summary:focus-visible, .s-site:focus-visible, #mode-toggle:focus-visible
+    { outline: 2px solid var(--accent); outline-offset: 2px; }
+#s-message { margin-top: 14px; min-height: 24px; color: var(--text-secondary); }
+#s-message.bad { color: var(--critical); }
+
+.s-card { margin-top: 20px; padding: 24px; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.s-card .site { color: var(--text-secondary); overflow-wrap: anywhere; }
+.s-card h3 { font-size: 24px; font-weight: 600; margin: 4px 0 6px; }
+.s-card h3.good { color: var(--verified); }
+.s-card h3.bad { color: var(--critical); }
+.s-card h4 { font-size: 16px; margin: 20px 0 4px; }
+.s-card .s-row { margin-top: 20px; }
+.s-card .quiet { color: var(--text-secondary); font-size: 14px; }
+#simple-home summary { cursor: pointer; padding: 10px 0; color: var(--text-secondary); font-size: 14px; }
+#simple-home details { margin-top: 12px; }
+#simple-home details ul { padding-left: 20px; font-size: 14px; overflow-wrap: anywhere; }
+#simple-home .tips { list-style: none; padding: 0; }
+.tips li { border-top: 1px solid var(--border); }
+#simple-home .tips details { margin: 0; }
+#simple-home .tips summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; color: var(--text-primary); }
+.tips summary b { flex: none; padding: 4px 12px; color: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-md); }
+.tips details[open] summary b { color: #000; background: var(--accent); }
+.tips p { margin: 0 0 10px; }
+.tips pre { margin: 0 0 10px; padding: 12px; overflow-x: auto; font: 13px/1.5 var(--font-mono); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.s-site { display: flex; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; align-items: center; padding: 8px 0; cursor: pointer;
+    font: inherit; text-align: left; color: var(--text-primary); background: none; border: 0; border-top: 1px solid var(--border); }
+.s-site span:first-child { overflow-wrap: anywhere; }
+.s-site span:last-child { color: var(--text-secondary); font-size: 14px; white-space: nowrap; }
+#mode-toggle { min-height: 40px; padding: 0 14px; margin-left: auto; font: 500 14px var(--font-ui); cursor: pointer; color: var(--text-secondary);
+    background: none; border: 1px solid var(--border); border-radius: var(--radius-md); }
+#mode-toggle:hover { color: var(--text-primary); border-color: var(--border-hover); }

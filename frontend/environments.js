@@ -13,7 +13,8 @@
 
     function banner(text, tone) {
         const b = $("env-banner");
-        if (!text) { b.className = "hidden"; return; }
+        b.hidden = !text;
+        if (!text) return;
         b.className = "";
         b.style.border = `1px solid var(--${tone})`;
         b.style.color = `var(--${tone})`;
@@ -111,27 +112,127 @@
     }
 
     async function createEnv() {
+        const out = $("env-check-result"), btn = $("btn-env-create");
+        const say = (text, tone) => { out.textContent = text; out.style.color = tone ? `var(--${tone})` : "var(--text-secondary)"; };
+        btn.disabled = true;
+        say("Checking…");
+        try {
+            const {token, hasUrl} = await registerEnv();
+            if (hasUrl) {
+                const v = RCAI_site.verdict(await post("/health-check/run"));
+                say(`${v.title}. ${v.text}`, v.tone === "good" ? "verified" : "critical");
+                $("env-f-url").value = "";
+            } else say("Saved. Send its logs to start finding problems.", "verified");
+            await loadEnvs();
+            banner(token ? `Saved. Ingest token, only needed for sending logs (shown once): ${token}` : "", "accent");
+        } catch (err) { say(err.message, "critical"); } finally { btn.disabled = false; }
+    }
+
+    async function registerEnv() {
         const v = (id) => $(id).value.trim();
         const body = {name: v("env-f-name"), app_name: v("env-f-app") || "app", env_type: v("env-f-type"), technology: v("env-f-tech") || null,
                       platform: v("env-f-platform") || null, database_type: v("env-f-db") || null,
                       log_source: {type: v("env-f-logs"), url: v("env-f-logs-url") || null}};
-        if (v("env-f-url")) body.url = v("env-f-url");
-        if (v("env-f-prom")) body.monitoring = {type: "prometheus", url: v("env-f-prom")};
-        try {
-            const d = await api("/api/v1/environments", {method: "POST", body: JSON.stringify(body)});
-            envId = d.environment.environment_id;
-            banner(`Registered. Ingest token (shown once, store it now): ${d.ingest_token}`, "verified");
-            await loadEnvs();
-        } catch (err) {
-            banner(`Registration failed: ${err.message}`, "critical");
+        let local = false;
+        if (v("env-f-url") || !body.name) {
+            const u = RCAI_site.parseAddress(v("env-f-url")), path = u.pathname + u.search;
+            local = RCAI_site.isLocal(u);
+            // no health path given: check exactly the page that was pasted
+            if (v("env-f-health")) body.url = u.href; else { body.url = u.origin; body.health_path = path; }
+            if (local) body.env_type = "local";
+            if (!body.name) {
+                const at = (c) => (c.url || "").replace(/\/$/, "") + (c.health_path || "/health");
+                const envs = await api("/api/v1/environments"), known = body.health_path && envs.find(x => at(x.config) === u.origin + path);
+                if (known) { envId = known.environment_id; return {token: null, hasUrl: true}; }  // same address: check it again, no duplicate
+                body.name = (u.host + (path === "/" ? "" : path)).replace(/[^A-Za-z0-9_.-]+/g, "-").replace(/-+$/, "").slice(0, 56);
+                if (envs.some(x => x.config.name === body.name)) body.name += `-${Date.now() % 100000}`;
+            }
         }
+        if (v("env-f-prom")) body.monitoring = {type: "prometheus", url: v("env-f-prom")};
+        body.services = v("env-f-services").split(",").map(x => x.trim()).filter(Boolean);
+        if (v("env-f-health")) body.health_path = v("env-f-health").startsWith("/") ? v("env-f-health") : "/" + v("env-f-health");
+        if (v("env-f-interval")) body.health_check = {enabled: true, interval_s: Number(v("env-f-interval"))};
+        body.dependencies = v("env-f-deps").split("\n").map(l => l.trim()).filter(Boolean).map(l => {
+            const i = l.indexOf("=");
+            if (i < 1) throw new Error(`dependency line "${l}" must look like name=https://host/path`);
+            return {name: l.slice(0, i).trim(), url: l.slice(i + 1).trim()};
+        });
+        if ($("env-f-private").checked || local) {
+            // only the ports the user actually typed are opened, on top of the default 80/443/8080/8443
+            const ports = [body.url, body.monitoring && body.monitoring.url, ...body.dependencies.map(d => d.url)]
+                .filter(Boolean).map(u => { try { return Number(new URL(u).port); } catch { return 0; } }).filter(Boolean);
+            body.network = {allow_private_targets: true, allowed_ports: [...new Set([80, 443, 8080, 8443, ...ports])]};
+        }
+        const d = await api("/api/v1/environments", {method: "POST", body: JSON.stringify(body)});
+        envId = d.environment.environment_id;
+        return {token: d.ingest_token, hasUrl: !!body.url};
     }
+
+    function show(obj) {
+        const out = $("env-a-out");
+        out.classList.remove("hidden");
+        out.textContent = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2);
+    }
+
+    // Wraps an action button: needs a selected environment, shows errors in the banner instead of failing silently.
+    const action = (fn) => async () => {
+        if (!envId) { banner("Check a website first, or select one.", "warning"); return; }
+        try { await fn(); } catch (err) { banner(err.message, "critical"); }
+    };
+
+    const post = (path, body) => api(`/api/v1/environments/${envId}${path}`, {method: "POST", body: JSON.stringify(body || {})});
+
+    const actions = {
+        "btn-env-health": async () => {
+            const r = await post("/health-check/run");
+            banner(`Health check: ${r.ok ? "OK" : "FAILING"} ${r.status || r.error_class || ""} ${r.total_ms ? r.total_ms + " ms" : ""}`, r.ok ? "verified" : "critical");
+            show(r); await loadEnvs();
+        },
+        "btn-env-diag": async () => {
+            const path = $("env-a-path").value.trim();
+            const r = await post("/diagnostics/http", path ? {path: path.startsWith("/") ? path : "/" + path} : {});
+            show(r); await loadHealth();
+        },
+        "btn-env-upload": async () => {
+            const f = $("env-a-file").files[0];
+            if (!f) throw new Error("Choose a log file first.");
+            const qs = new URLSearchParams({filename: f.name});
+            if ($("env-a-service").value.trim()) qs.set("service", $("env-a-service").value.trim());
+            const r = await api(`/api/v1/environments/${envId}/logs/upload?${qs}`,
+                {method: "POST", body: f, headers: {"Content-Type": "application/octet-stream"}});
+            banner(`Uploaded ${f.name}: ${r.parsed} parsed, ${r.rejected_count} rejected, ${(r.incidents_opened || []).length} incident(s) opened`, "verified");
+            show(r); await loadEnvs();
+        },
+        "btn-env-investigate": async () => {
+            const symptom = $("env-a-symptom").value.trim();
+            if (!symptom) throw new Error("Describe the symptom first.");
+            const r = await post("/investigations", {symptom});
+            banner("Investigation started. It appears under Incidents; open REPORT when it finishes.", "accent");
+            show(r);
+            setTimeout(loadIncidents, 1500); setTimeout(loadIncidents, 6000);
+        },
+        "btn-env-secret": async () => {
+            const value = $("env-a-secret").value;
+            if (!value) throw new Error("Enter the credential value first.");
+            await post("/secrets", {name: $("env-a-secret-name").value, value});
+            $("env-a-secret").value = "";
+            banner(`Credential ${$("env-a-secret-name").value} stored encrypted.`, "verified");
+            await loadEnvs();
+        },
+        "btn-env-rotate": async () => {
+            const r = await post("/ingest-token/rotate");
+            banner("New ingest token created; the old one no longer works. It is shown once below.", "warning");
+            show(`Ingest token (store it now): ${r.ingest_token}\n\nSend logs:\ncurl -X POST ${location.origin}/api/v1/ingest/logs \\\n  -H "X-RCAI-Ingest-Token: ${r.ingest_token}" -H "Content-Type: application/json" \\\n  -d '{"logs":[{"level":"error","message":"something failed"}]}'`);
+        },
+    };
 
     document.addEventListener("DOMContentLoaded", () => {
         document.querySelector('[data-tab="tab-environments"]')?.addEventListener("click", loadEnvs);
+        loadEnvs();  // this tab is open when the console loads
         $("env-select")?.addEventListener("change", async (ev) => { envId = ev.target.value; await loadEnvs(); });
-        $("btn-env-create")?.addEventListener("click", createEnv);
+        $("env-form")?.addEventListener("submit", (ev) => { ev.preventDefault(); createEnv(); });
         $("btn-log-search")?.addEventListener("click", searchLogs);
+        Object.entries(actions).forEach(([id, fn]) => $(id)?.addEventListener("click", action(fn)));
         $("btn-env-test")?.addEventListener("click", async () => {
             if (!envId) return;
             try {
