@@ -30,7 +30,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 async function checkHealthAndConfig() {
     try {
-        const resp = await fetch(`${API_BASE}/health`);
+        const resp = await rcaiFetch(`${API_BASE}/health`);
         if (!resp.ok) return;
         const h = await resp.json();
         const llmBadge = document.getElementById("header-llm-badge");
@@ -80,7 +80,7 @@ function setupNavigation() {
 // 2. Load Scenarios into Header Dropdown
 async function loadScenarios() {
     try {
-        const resp = await fetch(`${API_BASE}/api/scenarios`);
+        const resp = await rcaiFetch(`${API_BASE}/api/scenarios`);
         if (!resp.ok) return;
         const scenarios = await resp.json();
         if (!Array.isArray(scenarios) || scenarios.length === 0) return;
@@ -103,7 +103,7 @@ async function loadScenarios() {
 // 3. Load Topology Graph
 async function loadTopology(faultService = null) {
     try {
-        const resp = await fetch(`${API_BASE}/api/topology`);
+        const resp = await rcaiFetch(`${API_BASE}/api/topology`);
         if (!resp.ok) return;
         const data = await resp.json();
         const container = document.getElementById("topology-graph");
@@ -186,7 +186,7 @@ function resetTransientInvestigationUI(clearIncident = false) {
 // 5. Load Active Incident with Case-Scoped Rendering
 async function loadActiveIncident(specificIncidentId = null) {
     try {
-        const resp = await fetch(`${API_BASE}/api/incidents`);
+        const resp = await rcaiFetch(`${API_BASE}/api/incidents`);
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const incidents = await resp.json();
         allIncidents = incidents;
@@ -200,7 +200,7 @@ async function loadActiveIncident(specificIncidentId = null) {
             target = incidents.find(i => i.incident_id === specificIncidentId) || target;
         }
 
-        const detailResp = await fetch(`${API_BASE}/api/incidents/${target.incident_id}`);
+        const detailResp = await rcaiFetch(`${API_BASE}/api/incidents/${target.incident_id}`);
         if (!detailResp.ok) throw new Error(`HTTP ${detailResp.status}`);
         const fullData = await detailResp.json();
 
@@ -392,7 +392,8 @@ async function handleInjectScenario(scId) {
     resetTransientInvestigationUI();
 
     try {
-        const resp = await fetch(`${API_BASE}/api/scenarios/inject/${scId}`, { method: "POST" });
+        const resp = await rcaiFetch(`${API_BASE}/api/scenarios/inject/${scId}`, { method: "POST" });
+        if (resp.status === 401) return;  // the key box is now showing
         if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${resp.statusText}`);
         const data = await resp.json();
         const newIncidentId = data.incident ? data.incident.incident_id : null;
@@ -558,7 +559,7 @@ function setupEventHandlers() {
             if (statusPill) statusPill.innerText = "STATE: INVESTIGATING";
 
             try {
-                const resp = await fetch(`${API_BASE}/api/v1/investigations`, {
+                const resp = await rcaiFetch(`${API_BASE}/api/v1/investigations`, {
                     method: "POST", headers: authHeaders(), body: JSON.stringify({incident_id: targetIncidentId})});
                 const body = await resp.json();
                 if (!resp.ok) throw new Error((body.error && body.error.message) || `HTTP ${resp.status}`);
@@ -853,7 +854,7 @@ async function executeConfirmedRemediation() {
     }
 
     try {
-        const resp = await fetch(`${API_BASE}/api/remediate`, {
+        const resp = await rcaiFetch(`${API_BASE}/api/remediate`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(pendingRemediationProposal)
@@ -972,7 +973,7 @@ function renderOutcome(outcome) {
 async function loadIncidentsList() {
     const tbody = document.getElementById("incidents-table-body");
     try {
-        const resp = await fetch(`${API_BASE}/api/incidents`);
+        const resp = await rcaiFetch(`${API_BASE}/api/incidents`);
         const incidents = await resp.json();
         allIncidents = incidents;
 
@@ -1074,7 +1075,7 @@ const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "
 async function loadBenchmarks() {
     const tbody = document.getElementById("eval-runs-tbody");
     try {
-        const resp = await fetch(`${API_BASE}/api/v1/evaluations`);
+        const resp = await rcaiFetch(`${API_BASE}/api/v1/evaluations`);
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const body = await resp.json();
         const runs = body.data || [];
@@ -1102,7 +1103,7 @@ async function loadBenchmarks() {
 
 async function loadEvalRun(runId) {
     selectedEvalRun = runId;
-    const resp = await fetch(`${API_BASE}/api/v1/evaluations/${encodeURIComponent(runId)}`);
+    const resp = await rcaiFetch(`${API_BASE}/api/v1/evaluations/${encodeURIComponent(runId)}`);
     if (!resp.ok) return;
     const run = (await resp.json()).data;
     const m = (run.summary && run.summary.metrics) || null;
@@ -1159,7 +1160,7 @@ function setupBenchmarkHandlers() {
         btn.disabled = true;
         try {
             const backend = document.getElementById("eval-backend").value;
-            const resp = await fetch(`${API_BASE}/api/v1/evaluations`, {method: "POST", headers: authHeaders(), body: JSON.stringify({backend})});
+            const resp = await rcaiFetch(`${API_BASE}/api/v1/evaluations`, {method: "POST", headers: authHeaders(), body: JSON.stringify({backend})});
             const body = await resp.json();
             if (!resp.ok) throw new Error((body.error && body.error.message) || `HTTP ${resp.status}`);
             setEvalBanner("Evaluation started. It runs in the background; this table refreshes every 10 s.", "accent");
