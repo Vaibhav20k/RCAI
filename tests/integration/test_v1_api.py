@@ -74,3 +74,10 @@ def test_benchmark_summary_never_fabricates(client):
 
 def test_metrics_endpoint(client):
     assert "rcai_tool_executions_total" in client.get("/metrics").text
+
+
+def test_console_opens_in_simple_view_and_is_never_served_stale():
+    r = TestClient(app).get("/")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+    assert 'id="simple-home"' in r.text and '<body class="simple">' in r.text
+    assert TestClient(app).get("/simple.js").status_code == 200

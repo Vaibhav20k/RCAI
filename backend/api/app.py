@@ -60,6 +60,8 @@ async def correlation_middleware(request: Request, call_next):
     response.headers["X-Request-ID"] = rid
     if request.url.path.startswith("/api/"):
         log.info("%s %s -> %d in %.1fms", request.method, request.url.path, response.status_code, (time.perf_counter() - t0) * 1000)
+    else:
+        response.headers.setdefault("Cache-Control", "no-cache")  # browsers revalidate the console files, so updates show at once
     return response
 
 
