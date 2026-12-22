@@ -5,7 +5,7 @@
     let envId = null;
 
     async function api(path, opts = {}) {
-        const r = await rcaiFetch(`${API_BASE}${path}`, {...opts, headers: {...authHeaders(), ...(opts.headers || {})}});
+        const r = await fetch(`${API_BASE}${path}`, {...opts, headers: {...authHeaders(), ...(opts.headers || {})}});
         const body = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error((body.error && JSON.stringify(body.error.message)) || `HTTP ${r.status}`);
         return body.data;
@@ -96,7 +96,7 @@
     async function searchLogs() {
         const qs = new URLSearchParams({limit: "100"});
         [["service", "log-f-service"], ["severity", "log-f-sev"], ["q", "log-f-q"], ["trace_id", "log-f-trace"]].forEach(([k, id]) => { if ($(id).value) qs.set(k, $(id).value); });
-        const r = await rcaiFetch(`${API_BASE}/api/v1/environments/${envId}/logs?${qs}`, {headers: authHeaders()});
+        const r = await fetch(`${API_BASE}/api/v1/environments/${envId}/logs?${qs}`, {headers: authHeaders()});
         const body = await r.json();
         const rows = body.data || [];
         const svcSel = $("log-f-service"), cur = svcSel.value;

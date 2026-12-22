@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css?v=3">
-    <link rel="stylesheet" href="simple.css?v=8">
+    <link rel="stylesheet" href="simple.css?v=7">
 </head>
 <body class="simple">
     <!-- Top Instrument Header -->
@@ -24,17 +24,10 @@
                 </div>
             </div>
         </div>
-        <button id="key-lock" type="button" title="Forget the API key saved in this browser" hidden>Lock</button>
         <button id="mode-toggle" type="button">Advanced view</button>
     </header>
 
     <!-- Simple view (default): the technical tabs below are shown in Advanced view -->
-    <form id="key-bar" novalidate hidden>
-        <label for="key-input" id="key-text" role="status"></label>
-        <input id="key-input" type="password" autocomplete="off" spellcheck="false" placeholder="API key">
-        <button id="key-save" class="btn btn-amber">Unlock</button>
-    </form>
-
     <main id="simple-home">
         <h2>Is your website working?</h2>
         <p class="lead">Paste its address. If something is broken, RCAI looks for the reason.</p>
@@ -988,9 +981,8 @@
         </div>
     </div>
 
-    <script src="app.js?v=8"></script>
-    <script src="environments.js?v=8"></script>
-    <script src="key.js?v=8"></script>
-    <script src="simple.js?v=8"></script>
+    <script src="app.js?v=7"></script>
+    <script src="environments.js?v=5"></script>
+    <script src="simple.js?v=7"></script>
 </body>
 </html>

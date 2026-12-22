@@ -8,7 +8,7 @@
     async function api(path, body) {
         let r;
         try {
-            r = await rcaiFetch(`${API_BASE}/api/v1${path}`, {headers: authHeaders(), ...(body ? {method: "POST", body: JSON.stringify(body)} : {})});
+            r = await fetch(`${API_BASE}/api/v1${path}`, {headers: authHeaders(), ...(body ? {method: "POST", body: JSON.stringify(body)} : {})});
         } catch { throw new Error("RCAI is not running. Start it again, then reload this page."); }
         const j = await r.json().catch(() => ({}));
         if (r.ok) return j.data;
@@ -178,7 +178,7 @@
         await check();
         // Start the 5-minute checks only once the address proved real, so a typo is not checked forever.
         if (!local && current.last.error_class !== "BLOCKED" && !(current.config.health_check || {}).enabled) {
-            const r = await rcaiFetch(`${API_BASE}/api/v1/environments/${current.environment_id}`, {method: "PUT", headers: authHeaders(),
+            const r = await fetch(`${API_BASE}/api/v1/environments/${current.environment_id}`, {method: "PUT", headers: authHeaders(),
                 body: JSON.stringify({...current.config, health_check: {enabled: true, interval_s: 300}})});
             if (!r.ok) throw new Error("The website was checked, but automatic checks could not be turned on.");
             await load();
