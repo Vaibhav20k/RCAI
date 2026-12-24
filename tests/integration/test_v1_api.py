@@ -94,7 +94,7 @@ def test_render_config_lets_the_hosted_console_call_the_api():
     options = next(m.kwargs for m in app.user_middleware if m.cls is CORSMiddleware)
     hosted = FastAPI()
     hosted.add_middleware(CORSMiddleware, **{**options, "allow_origins": [origin]})
-    for method in ("GET", "POST", "PUT"):
+    for method in ("GET", "POST", "PUT", "DELETE"):
         r = TestClient(hosted).options("/", headers={"Origin": origin, "Access-Control-Request-Method": method,
                                                      "Access-Control-Request-Headers": "content-type,x-api-key"})
         assert r.status_code == 200, (method, r.text)

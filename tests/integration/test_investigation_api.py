@@ -1,7 +1,7 @@
 # Integration Tests for Investigation Console REST API
 import pytest
 from starlette.testclient import TestClient
-from backend.api.app import app, incidents_db
+from backend.api.app import app
 
 @pytest.fixture
 def client():
@@ -13,6 +13,7 @@ def test_api_health_endpoint(client):
     assert resp.json()["status"] == "UP"
 
 def test_api_list_incidents(client):
+    client.post("/api/scenarios/inject/scenario_db_regression_order")
     resp = client.get("/api/incidents")
     assert resp.status_code == 200
     data = resp.json()
@@ -20,8 +21,7 @@ def test_api_list_incidents(client):
     assert "incident_id" in data[0]
 
 def test_api_trigger_investigation_flow(client):
-    # Get first incident
-    inc_id = list(incidents_db.keys())[0]
+    inc_id = client.post("/api/scenarios/inject/scenario_db_regression_order").json()["incident"]["incident_id"]
     
     resp = client.post(f"/api/investigate/{inc_id}")
     assert resp.status_code == 200

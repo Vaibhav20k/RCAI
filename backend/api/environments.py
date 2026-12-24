@@ -174,6 +174,15 @@ def update_environment(env_id: str, body: EnvironmentConfig, who: str = Depends(
     return ok(_public(mgr().envs.get(env_id)))
 
 
+@router.delete("/environments/{env_id}")
+def delete_environment(env_id: str, who: str = Depends(require_api_key)):
+    _env_or_404(env_id)
+    if mgr().busy(env_id):
+        raise HTTPException(409, "An investigation of this website is still running or waiting for approval. Finish it, then try again.")
+    mgr().remove(env_id)
+    return ok({"environment_id": env_id, "deleted": True})
+
+
 @router.post("/environments/{env_id}/secrets")
 def put_secret(env_id: str, body: SecretPut, who: str = Depends(require_api_key)):
     _env_or_404(env_id)

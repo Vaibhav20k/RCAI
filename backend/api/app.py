@@ -43,7 +43,7 @@ app.include_router(env_router)
 
 origins = [o for o in settings.ALLOWED_ORIGINS if o != "*"]
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
-                   allow_methods=["GET", "POST", "PUT"], allow_headers=["Content-Type", "X-API-Key", "Authorization", "Idempotency-Key", "X-Request-ID"])
+                   allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Content-Type", "X-API-Key", "Authorization", "Idempotency-Key", "X-Request-ID"])
 
 
 @app.middleware("http")
@@ -103,17 +103,6 @@ def metrics():
 incidents_db: Dict[str, Incident] = {}  # legacy view: incidents created through unversioned routes
 
 
-def _seed() -> Incident:
-    rt = get_runtime()
-    sc = ALL_SCENARIOS[0]
-    rt.scenario_runner.execute_scenario(sc)
-    inc = Incident(scenario_id=f"sim_{uuid.uuid4().hex[:6]}", service=sc.service, symptom=sc.symptom_description, severity=sc.severity)
-    incidents_db[inc.incident_id] = inc
-    rt.store.save_incident(inc.incident_id, inc.to_agent_view().model_dump(mode="json"))
-    return inc
-
-
-seed_inc = _seed()
 scenario_runner = get_runtime().scenario_runner  # legacy alias used by older scripts/tests
 
 PHASE_TO_STATUS = {Phase.RESOLVED: IncidentStatus.RESOLVED, Phase.ROLLED_BACK: IncidentStatus.UNRESOLVED,

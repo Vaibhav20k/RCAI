@@ -99,6 +99,15 @@ class EnvironmentStore:
                 raise KeyError(env_id)
             self.s._append_event(c, None, "ENVIRONMENT_UPDATED", {"environment_id": env_id})
 
+    def delete(self, env_id: str) -> None:
+        """Removes the website and its own data. Past incidents and the audit log stay: the log is one hash chain."""
+        with self.s.tx() as c:
+            for t in ("env_secrets", "env_logs", "env_changes", "env_health"):
+                c.execute(f"DELETE FROM {t} WHERE environment_id=?", (env_id,))
+            if c.execute("DELETE FROM environments WHERE environment_id=?", (env_id,)).rowcount != 1:
+                raise KeyError(env_id)
+            self.s._append_event(c, None, "ENVIRONMENT_DELETED", {"environment_id": env_id})
+
     def rotate_ingest_token(self, env_id: str) -> str:
         token = f"rcai_ing_{pysecrets.token_urlsafe(24)}"
         with self.s.tx() as c:

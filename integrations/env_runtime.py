@@ -7,7 +7,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from agent.policies.engine import PolicyEngine
-from agent.runtime.orchestrator import InvestigationService
+from agent.runtime.orchestrator import RUNNABLE, InvestigationService, Phase
 from agent.runtime.store import RCAIStore
 from agent.verification.outcome import OutcomeVerificationResult
 from backend.incidents.models import Incident, IncidentSeverity
@@ -97,6 +97,21 @@ class EnvironmentManager:
     def invalidate(self, env_id: str) -> None:
         with self._lock:
             self._services.pop(env_id, None)
+
+    def busy(self, env_id: str) -> bool:
+        """True while an investigation still needs this environment's tools."""
+        active = {p.value for p in RUNNABLE} | {Phase.AWAITING_APPROVAL.value}
+        with self.store._lock:
+            rows = self.store._conn.execute("SELECT v.phase FROM investigations v JOIN incidents i ON i.incident_id=v.incident_id "
+                                            "WHERE i.environment_id=?", (env_id,)).fetchall()
+        return any(r[0] in active for r in rows)
+
+    def remove(self, env_id: str) -> None:
+        self.envs.delete(env_id)
+        self.invalidate(env_id)
+        self._health_failures.pop(env_id, None)
+        for key in [k for k in self._open if k[0] == env_id]:
+            self._open.pop(key, None)
 
     def service_for(self, env_id: str) -> InvestigationService:
         with self._lock:

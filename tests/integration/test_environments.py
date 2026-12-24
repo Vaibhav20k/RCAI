@@ -136,6 +136,31 @@ def test_secrets_are_encrypted_and_never_returned(client, keyed):
     assert not any("dd-SECRET-123" in e[0] for e in events)
 
 
+def test_removed_website_takes_its_data_but_not_the_audit_log(client, keyed):
+    env_id, token = make_env(client)
+    client.post(f"/api/v1/environments/{env_id}/secrets", json={"name": "loki_token", "value": "abc123456"})
+    client.post("/api/v1/ingest/logs", headers={"X-RCAI-Ingest-Token": token}, json={"logs": [{"level": "error", "message": "x"}]})
+    other, _ = make_env(client)
+    store = get_runtime().store
+    store._conn.execute("INSERT INTO incidents VALUES(?,?,?,?,?)", (f"inc_{env_id}", env_id, "{}", 1, 1))
+    store._conn.execute("INSERT INTO investigations(investigation_id, incident_id, phase, state_json, created_at, updated_at) "
+                        "VALUES(?,?,?,?,1,1)", (f"inv_{env_id}", f"inc_{env_id}", "INVESTIGATING", "{}"))
+    store._conn.commit()
+    assert client.delete(f"/api/v1/environments/{env_id}").status_code == 409  # its tools are still in use
+    store._conn.execute("UPDATE investigations SET phase='ESCALATED' WHERE investigation_id=?", (f"inv_{env_id}",))
+    store._conn.commit()
+    assert client.delete(f"/api/v1/environments/{env_id}").status_code == 200
+    assert client.get(f"/api/v1/environments/{env_id}").status_code == 404
+    assert client.delete(f"/api/v1/environments/{env_id}").status_code == 404
+    assert client.get(f"/api/v1/environments/{other}").status_code == 200
+    for t in ("env_secrets", "env_logs", "env_health", "env_changes"):
+        assert store._conn.execute(f"SELECT COUNT(*) FROM {t} WHERE environment_id=?", (env_id,)).fetchone()[0] == 0
+    assert store._conn.execute("SELECT COUNT(*) FROM incidents WHERE environment_id=?", (env_id,)).fetchone()[0] == 1
+    assert store.verify_chain()["valid"]
+    assert client.post("/api/v1/ingest/logs", headers={"X-RCAI-Ingest-Token": token},
+                       json={"logs": [{"message": "x"}]}).status_code == 401
+
+
 def test_secret_storage_refused_without_key(client):
     m = get_runtime().environments
     saved, m.box = m.box, SecretBox(None)
