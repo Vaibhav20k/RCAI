@@ -13,6 +13,10 @@ Prometheus. It is not a production ops platform.
 
 ![RCAI console](docs/screenshot.png)
 
+**Download the app:** [Windows](https://github.com/Vaibhav20k/RCAI/releases/latest/download/RCAI-windows.exe) | [Mac with Apple Silicon (M1 or newer), not yet tested by a person](https://github.com/Vaibhav20k/RCAI/releases/latest/download/RCAI-mac-apple-silicon.dmg)
+
+The apps are not signed yet, so Windows or macOS may show a warning the first time you open them.
+
 ## Quickstart
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
