@@ -6,6 +6,7 @@ import ipaddress
 import socket
 import ssl
 import time
+from html.parser import HTMLParser
 from typing import Any, Dict, List, Optional, Set
 from urllib.parse import urljoin, urlsplit
 
@@ -17,6 +18,26 @@ SECURITY_HEADERS = ["strict-transport-security", "content-security-policy", "x-c
 
 class BlockedTarget(Exception):
     pass
+
+
+class _MetaPolicy(HTMLParser):
+    """Finds <meta http-equiv="Content-Security-Policy"> in the page head, the only place browsers accept it."""
+    found = in_body = False
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        self.in_body = self.in_body or tag == "body"
+        if (tag == "meta" and not self.in_body and (a.get("content") or "").strip()
+                and (a.get("http-equiv") or "").strip().lower() == "content-security-policy"):
+            self.found = True
+
+
+def _has_meta_policy(content_type: Optional[str], body: bytes) -> bool:
+    if "html" not in (content_type or "").lower():
+        return False
+    p = _MetaPolicy()
+    p.feed(body.decode("utf-8", "replace"))  # shortcut: only the first 64 KB is read, raise it if a real head is longer
+    return p.found
 
 
 def validate_target(url: str, allow_private: bool = False, allowed_ports: Optional[Set[int]] = None) -> Dict[str, Any]:
@@ -113,9 +134,12 @@ def diagnose(url: str, allow_private: bool = False, timeout: float = 8.0, max_re
             resp = conn.getresponse()
             hop["ttfb_ms"] = round((time.perf_counter() - t0) * 1000, 2)
             body = resp.read(65536)
+            present = {h: resp.getheader(h) is not None for h in SECURITY_HEADERS}
+            present["content-security-policy"] |= _has_meta_policy(resp.getheader("Content-Type"), body)
             hop.update({"status": resp.status, "total_ms": round((time.perf_counter() - t0) * 1000, 2),
                         "bytes_read": len(body), "content_type": resp.getheader("Content-Type"),
-                        "security_headers": {h: resp.getheader(h) is not None for h in SECURITY_HEADERS},
+                        "security_headers": present,
+                        "csp_test_mode": resp.getheader("Content-Security-Policy-Report-Only") is not None,
                         "server": resp.getheader("Server")})
             hops.append(hop)
             if resp.status in (301, 302, 303, 307, 308) and resp.getheader("Location"):

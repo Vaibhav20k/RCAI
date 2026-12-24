@@ -75,6 +75,33 @@ def test_ssrf_targets_blocked_by_default(url):
         validate_target(url)
 
 
+@pytest.mark.parametrize("headers,page,enforced,test_mode", [
+    ({}, "<head></head>", False, False),
+    ({"Content-Security-Policy": "default-src 'self'"}, "", True, False),
+    ({"Content-Security-Policy-Report-Only": "default-src 'self'"}, "", False, True),
+    ({}, """<head><META content="default-src 'self'" http-equiv='content-security-policy'></head>""", True, False),
+    ({}, """<head><!-- <meta http-equiv="Content-Security-Policy" content="x"> --></head>""", False, False),
+    ({}, """<head></head><body><meta http-equiv="Content-Security-Policy" content="x"></body>""", False, False),
+])
+def test_content_security_policy_is_found_wherever_it_is_set(headers, page, enforced, test_mode):
+    class Page(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            for k, v in {"Content-Type": "text/html; charset=utf-8", **headers}.items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(page.encode())
+
+        def log_message(self, *a):
+            pass
+    srv = HTTPServer(("127.0.0.1", 0), Page)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+    hop = diagnose(f"http://127.0.0.1:{port}/", allow_private=True, allowed_ports={port})["hops"][-1]
+    srv.shutdown()
+    assert (hop["security_headers"]["content-security-policy"], hop["csp_test_mode"]) == (enforced, test_mode)
+
+
 def test_metadata_blocked_even_with_private_opt_in():
     with pytest.raises(BlockedTarget):
         validate_target("http://169.254.169.254/", allow_private=True)
