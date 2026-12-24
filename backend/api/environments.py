@@ -86,6 +86,12 @@ class EnvironmentCreate(EnvironmentConfig):
 class SecretPut(BaseModel):
     name: str = Field(pattern=r"^[a-z0-9_]{1,64}$")
     value: str = Field(min_length=1, max_length=8192)
+    url: Optional[Annotated[str, AfterValidator(_http_url)]] = None  # set: the key is used only for this address
+
+
+class GrafanaAccess(BaseModel):
+    url: Annotated[str, AfterValidator(_http_url)]
+    key: str = Field(min_length=1, max_length=8192)
 
 
 class IngestBatch(BaseModel):
@@ -187,8 +193,9 @@ def delete_environment(env_id: str, who: str = Depends(require_api_key)):
 @router.post("/environments/{env_id}/secrets")
 def put_secret(env_id: str, body: SecretPut, who: str = Depends(require_api_key)):
     _env_or_404(env_id)
+    from integrations.connectors import key_name
     try:
-        mgr().envs.put_secret(env_id, body.name, mgr().box.encrypt(body.value))
+        mgr().envs.put_secret(env_id, key_name(body.name, body.url) if body.url else body.name, mgr().box.encrypt(body.value))
     except SecretsUnavailable as e:
         raise HTTPException(422, str(e))
     mgr().invalidate(env_id)
@@ -199,6 +206,17 @@ def put_secret(env_id: str, body: SecretPut, who: str = Depends(require_api_key)
 def rotate_token(env_id: str, who: str = Depends(require_api_key)):
     _env_or_404(env_id)
     return ok({"ingest_token": mgr().envs.rotate_ingest_token(env_id)})
+
+
+@router.post("/environments/{env_id}/grafana/sources")
+def list_grafana_sources(env_id: str, body: GrafanaAccess, who: str = Depends(require_api_key)):
+    """Which Prometheus and Loki a Grafana has. Nothing is saved here."""
+    _env_or_404(env_id)
+    from integrations.connectors import grafana_sources
+    try:
+        return ok(grafana_sources(body.url, body.key, mgr().transport))
+    except Exception as e:  # the reason goes to the person who typed the address
+        raise HTTPException(422, f"{type(e).__name__}: {e}")
 
 
 @router.post("/environments/{env_id}/test")

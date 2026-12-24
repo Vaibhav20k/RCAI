@@ -194,8 +194,9 @@
     const put = (id, config) => api(`/api/v1/environments/${id}`, {method: "PUT", body: JSON.stringify(config)});
 
     // Plain reasons for a failed connection. The tool's own words are added at the end.
-    function whyNot(error, u) {
-        const why = /"messageId"/.test(error) && u.pathname === "/" ? "That is the Grafana page. Use the address of Prometheus or Loki itself."
+    function whyNot(error, u, tool) {
+        const why = tool !== "grafana" && /"messageId"/.test(error) ? "That is the Grafana page. Choose Grafana in step 1, or use the address of Prometheus or Loki itself."
+            : /no org id/.test(error) ? "This Loki is shared by several teams and wants a team name, which RCAI cannot send from here yet."
             : /HTTP 40[13]|40[13] /.test(error) ? "It asked for an access key, or the key is wrong."
             : /connect|timed? ?out|getaddrinfo/i.test(error) ? `Nothing answered there. Check that the tool is running.${RCAI_site.isLocal(u) ? " An address with localhost only works when RCAI runs on the same computer." : ""}`
             : "Something answered, but it is not this tool. Check the address and the number at its end.";
@@ -221,20 +222,30 @@
         "btn-con-test": async () => {
             const id = envId, before = envCfg, tool = $("con-tool").value, key = $("con-key").value.trim(), typed = $("con-url").value.trim();
             if (!typed) throw new Error("Paste the address of your tool first.");
+            if (tool === "grafana" && !key) throw new Error("Grafana needs an access key. Step 3 says how to make one.");
             const u = toolAddress(typed), url = (u.origin + u.pathname).replace(/\/+$/, "");
             $("con-pick").hidden = true;
-            if (key) await post("/secrets", {name: `${tool}_token`, value: key});
-            const part = tool === "loki" ? {log_source: {type: "loki", url}}
-                : {monitoring: {type: "prometheus", url, service_label: "job", status_label: "status", needs: (before.monitoring || {}).needs || []}};
-            await put(id, {...before, ...part});
+            // what will be read, and from which address
+            let from = {[tool]: {url}};
+            if (tool === "grafana") {
+                try { from = await post("/grafana/sources", {url, key}); } catch (err) { throw new Error(whyNot(err.message, u, tool)); }
+                if (!Object.keys(from).length) throw new Error("Grafana answered, but it has no Prometheus or Loki yet. Add one in Grafana under Connections, Data sources.");
+            }
+            const next = {...before};
+            if (from.loki) next.log_source = {type: "loki", url: from.loki.url};
+            if (from.prometheus) next.monitoring = {type: "prometheus", url: from.prometheus.url, service_label: "job", status_label: "status", needs: before.monitoring.needs || []};
+            if (key) for (const t of Object.keys(from)) await post("/secrets", {name: `${t}_token`, value: key, url});
+            await put(id, next);
             let r;
             try {
-                r = (await api(`/api/v1/environments/${id}/test`, {method: "POST", body: "{}"}))[tool === "loki" ? "log_source" : "monitoring"];
+                const all = await api(`/api/v1/environments/${id}/test`, {method: "POST", body: "{}"});
+                const mine = [from.loki && all.log_source, from.prometheus && all.monitoring].filter(Boolean);
+                r = mine.find(x => !x.ok) || {ok: true, programs: [...new Set(mine.flatMap(x => x.programs || []))], watched: from.prometheus && all.monitoring.watched};
             } catch (err) { r = {ok: false, error: err.message}; }
             if (!r.ok) {
                 await put(id, before);
-                await api(`/api/v1/environments/${id}/test`, {method: "POST", body: "{}"}).catch(() => {});  // the saved test result must describe the old settings again
-                throw new Error(whyNot(r.error, u));
+                api(`/api/v1/environments/${id}/test`, {method: "POST", body: "{}"}).catch(() => {});  // the saved test result must describe the old settings again
+                throw new Error(whyNot(r.error, u, tool));
             }
             await RCAI_site.reload(id);
             $("con-key").value = "";
@@ -242,10 +253,11 @@
             $("con-program").innerHTML = found.map(p => `<option ${p === envCfg.app_name ? "selected" : ""}>${e(p)}</option>`).join("");
             $("con-pick").hidden = !found.length;
             const needs = envCfg.monitoring.needs || [];
-            $("con-needs-list").innerHTML = tool === "loki" ? "" : (r.watched || []).map(p =>
+            $("con-needs-list").innerHTML = (r.watched || []).map(p =>
                 `<label class="s-check"><input type="checkbox" value="${e(p)}" ${needs.includes(p) ? "checked" : ""}> ${e(p)}</label>`).join("");
             hideOwn();
-            banner(found.length ? `Connected. It knows ${found.length} program${found.length > 1 ? "s" : ""}. Choose yours and press Save.`
+            const via = tool === "grafana" ? ` Grafana gave RCAI ${[from.prometheus && "Prometheus", from.loki && "Loki"].filter(Boolean).join(" and ")}.` : "";
+            banner(found.length ? `Connected.${via} It knows ${found.length} program${found.length > 1 ? "s" : ""}. Choose yours and press Save.`
                 : tool === "loki" ? "Connected, but it holds no logs yet." : "Connected, but it has no visit counts RCAI can read (http_requests_total), so it cannot help yet.",
                 found.length ? "verified" : "warning", "con-note");
         },
@@ -302,9 +314,11 @@
         $("log-form").addEventListener("submit", (ev) => { ev.preventDefault(); searchLogs().catch(err => banner(err.message, "critical", "log-note")); });
         $("con-program").addEventListener("change", hideOwn);
         $("con-tool").addEventListener("change", () => {
-            const loki = $("con-tool").value === "loki";
-            $("con-url").placeholder = `http://localhost:${loki ? 3100 : 9090}`;
-            $("con-hint").textContent = loki ? "Loki usually ends in 3100." : "Prometheus usually ends in 9090.";
+            const [port, hint] = {prometheus: [9090, "Prometheus usually ends in 9090."], loki: [3100, "Loki usually ends in 3100."],
+                                  grafana: [3000, "Use the first part of the address you open Grafana with. It usually ends in 3000."]}[$("con-tool").value];
+            $("con-url").placeholder = `http://localhost:${port}`;
+            $("con-hint").textContent = hint;
+            $("con-key-how").hidden = $("con-tool").value !== "grafana";
             $("con-pick").hidden = true;
             banner("", "accent", "con-note");
         });

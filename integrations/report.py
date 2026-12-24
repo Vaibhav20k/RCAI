@@ -82,8 +82,9 @@ def build_report(rec) -> Dict[str, Any]:
     if stopped:
         remediation["suggested_fix"] = f"Start {stopped} again, then check the website. If it stops again, look at what it wrote last."
         remediation["expected_impact"] = "Requests stop failing within a few minutes."
+    down = {x["dependency_service"] for x in seen if x.get("clue") or (x.get("data", {}).get("source") == "prometheus" and x["data"]["status"] == "DOWN")}
     return {
-        "stopped_program": stopped, "clues": [f"{x['dependency_service']} is not running. It may be related." for x in seen if x.get("clue")],
+        "stopped_program": stopped, "clues": [f"{name} is not running. It may be related." for name in sorted(down - {stopped})],
         "investigation_id": rec.investigation_id, "phase": rec.phase.value,
         "conclusion": None if not d else {
             "status": "UNDETERMINED" if d.is_unknown else "MOST_LIKELY_ROOT_CAUSE",

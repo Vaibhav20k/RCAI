@@ -1,6 +1,6 @@
 # Pull-based providers. Each speaks the provider's documented HTTP API and returns raw dicts that
-# integrations.log_parsing.normalize understands. Verified only against mocked transports in this repo
-# (no provider accounts were available); see docs/INTEGRATIONS.md for live-verification status.
+# integrations.log_parsing.normalize understands. docs/INTEGRATIONS.md says which were tested against the
+# real program and which only against mocked transports.
 import json
 import time
 from typing import Any, Callable, Dict, List, Optional
@@ -33,6 +33,9 @@ class LokiConnector:
 
     def test(self) -> Dict[str, Any]:
         """Asks for data instead of /ready, which can answer 200 even when the key is wrong."""
+        first = self.c.get("/loki/api/v1/labels")
+        if first.status_code == 401 and "no org id" in first.text:
+            return {"ok": False, "status": 401, "error": "no org id"}  # a Loki shared by several teams wants a tenant name
         label = self._service_label()
         r = self.c.get(f"/loki/api/v1/label/{label}/values")
         _raise_for(r)
@@ -59,6 +62,8 @@ class LokiConnector:
                 rec = {"timestamp": int(ts_ns) / 1e9, "message": line, **{k: v for k, v in labels.items() if k in ("service", "service_name", "level", "app")}}
                 if not any(k in rec for k in self.SERVICE_LABELS) and labels.get("job"):
                     rec["service"] = labels["job"]
+                if "level" not in rec and labels.get("detected_level", "unknown") != "unknown":
+                    rec["level"] = labels["detected_level"]  # Loki 3 reads the level out of plain text lines itself
                 out.append(rec)
         return out
 
@@ -126,12 +131,33 @@ class DatadogLogsConnector:
         return out
 
 
+def grafana_sources(url: str, key: str, transport: Optional[httpx.BaseTransport] = None) -> Dict[str, Dict[str, str]]:
+    """The Prometheus and Loki that a Grafana already knows, as addresses that read them through Grafana. A Viewer key is enough."""
+    r = _client(url, {"Authorization": f"Bearer {key}"}, transport).get("/api/datasources")
+    _raise_for(r)
+    found: Dict[str, Dict[str, str]] = {}
+    for s in sorted(r.json(), key=lambda s: not s.get("isDefault")):
+        if s.get("type") in ("prometheus", "loki"):
+            found.setdefault(s["type"], {"name": s["name"], "url": f"{url.rstrip('/')}/api/datasources/proxy/uid/{s['uid']}"})
+    return found
+
+
+def key_name(name: str, url: str) -> str:
+    """A key saved together with an address belongs to that address, so it is never sent to another one."""
+    u = httpx.URL(url)
+    return f"{name}@{u.scheme}://{u.netloc.decode()}"
+
+
+def key_for(secret: Callable[[str], Optional[str]], name: str, url: str) -> Optional[str]:
+    return secret(key_name(name, url)) or secret(name)  # a key saved by name only is used for whatever address is set
+
+
 def build_log_connector(cfg: Dict[str, Any], secret: Callable[[str], Optional[str]],
                         transport: Optional[httpx.BaseTransport] = None):
     """cfg = environment.config['log_source']; secrets resolved by name, never stored in cfg."""
     kind = (cfg or {}).get("type")
     if kind == "loki":
-        return LokiConnector(cfg["url"], secret("loki_token"), cfg.get("org_id"), cfg.get("selector"), transport)
+        return LokiConnector(cfg["url"], key_for(secret, "loki_token", cfg["url"]), cfg.get("org_id"), cfg.get("selector"), transport)
     if kind in ("elasticsearch", "opensearch"):
         return ElasticsearchConnector(cfg["url"], cfg.get("index", "logs-*"), secret("es_api_key"), cfg.get("username"),
                                       secret("es_password"), transport)

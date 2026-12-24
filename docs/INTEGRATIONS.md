@@ -50,12 +50,13 @@ shapes (`integrations/env_tools.py`). The orchestrator scopes policy/playbook va
 | Webhook-triggered investigation | implemented | test |
 | Threshold detection + correlation (window, service, trace id) | implemented | real local demo + tests |
 | Scheduled health checks | implemented | test |
-| Prometheus per environment (metrics, DB latency) | implemented | tested on 25 Dec 2026 against a real Prometheus 3 watching a real two-program app (request metrics, no access key; DB latency and access keys are mock only); set `service_label` to `job` for a standard setup |
-| Grafana Loki (`/loki/api/v1/query_range`) | implemented | **mock only** |
+| Prometheus per environment (metrics, DB latency) | implemented | tested on 25 Dec 2026 against a real Prometheus 3 watching a real two-program app (request metrics, no access key; DB latency is mock only); set `service_label` to `job` for a standard setup |
+| Grafana Loki (`/loki/api/v1/query_range`) | implemented | tested on 25 Dec 2026 against a real Loki 3.7.11 holding real app logs, also with an access key checked by a small test proxy; a Loki that needs a tenant name must be set up through the API (`org_id`) |
+| Prometheus and Loki through Grafana (`/api/datasources`, data source proxy) | implemented | tested on 25 Dec 2026 against a real Grafana 13.4.1 with a Viewer key |
 | Elasticsearch / OpenSearch (`_search`) | implemented | **mock only** |
 | Datadog Logs v2 (`/api/v2/logs/events/search`) | implemented | **mock only** (needs API + application key) |
 | Remediation webhook (HMAC-signed) through approvals | implemented | not exercised against a real receiver in Phase 2 |
-| Datadog metrics, CloudWatch, Grafana API, OTLP receiver | **not implemented** | OpenTelemetry users can send trace ids in logs via the SDKs |
+| Datadog metrics, CloudWatch, Grafana dashboards and alerts, OTLP receiver | **not implemented** | OpenTelemetry users can send trace ids in logs via the SDKs |
 | Docker Compose demo (`examples/demo-shop/docker-compose.yml`) | written | **not run**: Docker daemon was not running on this machine |
 
 ## Setup
@@ -131,7 +132,7 @@ Open http://localhost:8000 -> ENVIRONMENTS -> pick `demo-shop-...` -> REPORT on 
   hang is not detected as such (seen in the run above). A per-route latency metric or client-side timing would fix it.
 - Correlation is by environment + service + trace id within a window; no semantic clustering of messages.
 - Log search is SQL `LIKE` over SQLite; fine for demo volumes, not for production log volume.
-- Provider connectors (Loki, Elasticsearch, Datadog) have not been run against real
+- Provider connectors (Elasticsearch, Datadog) have not been run against real
   accounts here. Treat them as unverified until you run `POST /environments/{id}/test` against your provider.
 - The health scheduler and correlation state live in one process; restart loses open-incident correlation (incidents and
   investigations themselves are persisted).

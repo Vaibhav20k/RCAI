@@ -8,7 +8,7 @@ from pydantic import PrivateAttr
 
 from agent.hypothesis.models import HypothesisCategory
 from agent.investigator.evidence_rules import classify_log_message
-from integrations.connectors import build_log_connector, fetch_recent
+from integrations.connectors import build_log_connector, fetch_recent, key_for
 from integrations.env_store import EnvironmentStore
 from integrations.http_diagnostics import diagnose
 from integrations.log_parsing import normalize, ParseReport
@@ -37,7 +37,7 @@ class EnvContext:
         from observability.live.adapter import LivePrometheusAdapter
         from observability.live.client import PrometheusLiveClient
         return LivePrometheusAdapter(PrometheusLiveClient(
-            base_url=m["url"], bearer_token=self.secret("prometheus_token"), use_global_credentials=False,
+            base_url=m["url"], bearer_token=key_for(self.secret, "prometheus_token", m["url"]), use_global_credentials=False,
             service_label=m.get("service_label", "service"), status_label=m.get("status_label", "status"),
             transport=self.transport))
 

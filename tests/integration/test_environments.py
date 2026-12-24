@@ -339,9 +339,38 @@ def test_a_stopped_program_is_named_only_with_all_three_proofs(client, monkeypat
     r = client.get(f"/api/v1/investigations/{inv}/report").json()["data"]
     assert (r["conclusion"]["status"] == "MOST_LIKELY_ROOT_CAUSE") is named, (case, r["hypotheses"], r["inferences"])
     assert r["stopped_program"] == ("ml-engine" if named else None)
-    assert bool(r["clues"]) is (needs == []), case
+    assert bool(r["clues"]) is (watched and not up and not named), case  # a stopped program is always mentioned
     if named:
         assert r["recommended_remediation"]["suggested_fix"].startswith("Start ml-engine again")
+
+
+def test_grafana_gives_the_addresses_of_its_prometheus_and_loki(client, monkeypatch):
+    def grafana(req):
+        if req.headers.get("Authorization") != "Bearer good":
+            return httpx.Response(401, json={"messageId": "api-key.invalid"})
+        return httpx.Response(200, json=[{"type": "prometheus", "name": "old", "uid": "p1"}, {"type": "loki", "name": "Logs", "uid": "l1"},
+                                         {"type": "prometheus", "name": "main", "uid": "p2", "isDefault": True}, {"type": "mysql", "name": "db", "uid": "m"}])
+    monkeypatch.setattr(get_runtime().environments, "transport", _transport(grafana))
+    env_id, _ = make_env(client)
+    ask = lambda key: client.post(f"/api/v1/environments/{env_id}/grafana/sources", json={"url": "http://graf:3000/", "key": key})  # noqa: E731
+    base = "http://graf:3000/api/datasources/proxy/uid/"
+    assert ask("good").json()["data"] == {"prometheus": {"name": "main", "url": base + "p2"}, "loki": {"name": "Logs", "url": base + "l1"}}
+    assert ask("bad").status_code == 422 and "401" in ask("bad").json()["error"]["message"]
+
+
+def test_a_key_saved_for_one_address_is_not_sent_to_another(client, monkeypatch):
+    seen = {}
+    def h(req):
+        seen[req.url.host] = req.headers.get("Authorization")
+        return httpx.Response(200, json={"status": "success", "data": {"result": []}})
+    monkeypatch.setattr(get_runtime().environments, "transport", _transport(h))
+    env_id, _ = make_env(client, monitoring={"type": "prometheus", "url": "http://grafana:3000/api/datasources/proxy/uid/p"})
+    client.post(f"/api/v1/environments/{env_id}/secrets", json={"name": "prometheus_token", "value": "k1", "url": "http://grafana:3000"})
+    client.post(f"/api/v1/environments/{env_id}/test")
+    cfg = client.get(f"/api/v1/environments/{env_id}").json()["data"]["config"]
+    client.put(f"/api/v1/environments/{env_id}", json={**cfg, "monitoring": {"type": "prometheus", "url": "http://other:9090"}})
+    client.post(f"/api/v1/environments/{env_id}/test")
+    assert seen["grafana"] == "Bearer k1" and seen["other"] is None
 
 
 def test_loki_uses_the_label_the_log_shipper_really_set():

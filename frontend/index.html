@@ -131,13 +131,14 @@
                     <div id="env-health" class="quiet"></div>
                     <button id="btn-env-test" type="button" class="s-btn">Test connections</button>
                 </details>
-                <details id="adv-connect"><summary>Connect Prometheus or Grafana Loki</summary>
-                    <p class="quiet">Use this if you already have one of these tools. Prometheus stores measurements, such as how many visits failed. Loki stores the messages your app writes. RCAI only reads them, when you ask it to find a problem.</p>
+                <details id="adv-connect"><summary>Connect Grafana, Prometheus or Loki</summary>
+                    <p class="quiet">Use this if you already have one of these tools. Prometheus stores measurements, such as how many visits failed. Loki stores the messages your app writes. Grafana shows both, so if you have Grafana, choose that. RCAI only reads them.</p>
                     <ol class="s-steps">
-                        <li><label>Choose your tool <select id="con-tool"><option value="prometheus">Prometheus (measurements)</option><option value="loki">Grafana Loki (logs)</option></select></label></li>
+                        <li><label>Choose your tool <select id="con-tool"><option value="prometheus">Prometheus (measurements)</option><option value="loki">Loki (logs)</option><option value="grafana">Grafana (both)</option></select></label></li>
                         <li><label>Paste its address <input id="con-url" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="http://localhost:9090"></label>
-                            <span id="con-hint" class="quiet">Prometheus usually ends in 9090.</span> <span class="quiet">Do not use the address of the Grafana page with your charts, usually 3000.</span></li>
-                        <li><label>Access key, only if the tool asks for one <input id="con-key" type="password" autocomplete="off"></label></li>
+                            <span id="con-hint" class="quiet">Prometheus usually ends in 9090.</span></li>
+                        <li><label>Access key, only if the tool asks for one <input id="con-key" type="password" autocomplete="off"></label>
+                            <span id="con-key-how" class="quiet" hidden>In Grafana, open Administration, Users and access, Service accounts. Add one with the role Viewer, then press Add token and copy it here.</span></li>
                     </ol>
                     <button id="btn-con-test" type="button" class="s-btn">Connect and test</button>
                     <div id="con-pick" hidden>
