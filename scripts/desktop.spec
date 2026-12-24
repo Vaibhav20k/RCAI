@@ -1,0 +1,22 @@
+# Build: pyinstaller scripts/desktop.spec  (on Windows: dist/RCAI.exe, on a Mac: dist/RCAI.app)
+import sys
+from pathlib import Path
+from PyInstaller.utils.hooks import collect_submodules
+
+root = Path(SPECPATH).parent
+sys.path.insert(0, str(root))
+packages = ["agent", "backend", "benchmark", "discovery", "integrations", "observability", "simulator", "tools"]
+datas = [(str(root / "frontend"), "frontend"), (str(root / "benchmark/datasets"), "benchmark/datasets")]
+# the test runner records a fingerprint of these files with every run
+datas += [(str(root / f), str(Path(f).parent)) for f in
+          ("agent/hypothesis/generator.py", "agent/playbooks/selector.py", "agent/investigator/evidence_rules.py")]
+
+a = Analysis([str(root / "scripts/desktop.py")], pathex=[str(root)], datas=datas,
+             hiddenimports=[m for p in packages for m in collect_submodules(p)], excludes=["pytest", "_pytest", "tkinter"])
+pyz = PYZ(a.pure)
+if sys.platform == "darwin":
+    exe = EXE(pyz, a.scripts, exclude_binaries=True, name="RCAI", console=False)
+    app = BUNDLE(COLLECT(exe, a.binaries, a.datas, name="RCAI"), name="RCAI.app", bundle_identifier="io.github.vaibhav20k.rcai",
+                 info_plist={"NSHighResolutionCapable": True, "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True}})
+else:
+    exe = EXE(pyz, a.scripts, a.binaries, a.datas, name="RCAI", console=False)

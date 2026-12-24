@@ -1,0 +1,55 @@
+# Builds the Windows and Mac apps. Runs only for a version tag such as v3.1.0 and leaves a draft release:
+# nobody can download it until it is published by hand on the Releases page.
+name: desktop
+on:
+  push:
+    tags: ["v*"]
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, file: RCAI-windows.exe}
+          # no Intel Mac: current cryptography releases have no build for it
+          - {os: macos-latest, file: RCAI-mac-apple-silicon.dmg}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install -r scripts/desktop-requirements.txt
+      - run: pyinstaller scripts/desktop.spec --noconfirm
+      - name: Check the built Windows app
+        if: runner.os == 'Windows'
+        run: ./dist/RCAI.exe --check && mv dist/RCAI.exe "${{ matrix.file }}"
+      - name: Check the built Mac app and pack it
+        if: runner.os == 'macOS'
+        run: |
+          ./dist/RCAI.app/Contents/MacOS/RCAI --check
+          mkdir disk && cp -R dist/RCAI.app disk/ && ln -s /Applications disk/Applications
+          hdiutil create -volname RCAI -srcfolder disk -format UDZO "${{ matrix.file }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.file }}
+          path: ${{ matrix.file }}
+          if-no-files-found: error
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" RCAI-* --draft --title "RCAI $GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
