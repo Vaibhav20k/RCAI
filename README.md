@@ -10,7 +10,7 @@ Free and open source. No account and no tracking.</p>
 | Your computer | Download |
 |---|---|
 | **Windows** | [RCAI-windows.exe](https://github.com/Vaibhav20k/RCAI/releases/latest/download/RCAI-windows.exe) |
-| **Mac with Apple Silicon** (M1 or newer) | [RCAI-mac-apple-silicon.dmg](https://github.com/Vaibhav20k/RCAI/releases/latest/download/RCAI-mac-apple-silicon.dmg), not yet tested by a person |
+| **Mac with Apple Silicon** (M1 or newer) | [RCAI-mac-apple-silicon.dmg](https://github.com/Vaibhav20k/RCAI/releases/latest/download/RCAI-mac-apple-silicon.dmg) |
 
 There is no version for Intel Macs or phones yet. All versions are on the [releases page](https://github.com/Vaibhav20k/RCAI/releases).
 
