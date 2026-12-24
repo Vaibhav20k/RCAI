@@ -4,9 +4,13 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_submodules
 
 root = Path(SPECPATH).parent
-sys.path.insert(0, str(root))
+sys.path[:0] = [str(root), str(root / "scripts")]
+from licenses import collect
+licences = Path(workpath) / "licences.txt"
+licences.parent.mkdir(parents=True, exist_ok=True)
+licences.write_text(collect(), encoding="utf-8")
 packages = ["agent", "backend", "benchmark", "discovery", "integrations", "observability", "simulator", "tools"]
-datas = [(str(root / "frontend"), "frontend"), (str(root / "benchmark/datasets"), "benchmark/datasets")]
+datas = [(str(root / "frontend"), "frontend"), (str(licences), "frontend"), (str(root / "LICENSE"), "."), (str(root / "benchmark/datasets"), "benchmark/datasets")]
 # the test runner records a fingerprint of these files with every run
 datas += [(str(root / f), str(Path(f).parent)) for f in
           ("agent/hypothesis/generator.py", "agent/playbooks/selector.py", "agent/investigator/evidence_rules.py")]

@@ -103,6 +103,8 @@ def check(url: str) -> None:
         raise RuntimeError(f"timed out, last answer: {str(got)[:300]}")
 
     assert 'id="simple-home"' in call("/") and "RCAI_words" in call("/lab-words.js")
+    if getattr(sys, "frozen", False):
+        assert "FastAPI" in call("/licences.txt") or "fastapi" in call("/licences.txt")
     incident = json.loads(call("/api/scenarios/inject/scenario_bad_deploy_payment", {}))["incident"]["incident_id"]
     call("/api/v1/investigations", {"incident_id": incident})
     case = wait(lambda: json.loads(call(f"/api/incidents/{incident}")), lambda c: c["report"])
