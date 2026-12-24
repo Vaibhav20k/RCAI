@@ -50,7 +50,7 @@ shapes (`integrations/env_tools.py`). The orchestrator scopes policy/playbook va
 | Webhook-triggered investigation | implemented | test |
 | Threshold detection + correlation (window, service, trace id) | implemented | real local demo + tests |
 | Scheduled health checks | implemented | test |
-| Prometheus per environment (metrics, DB latency) | implemented | **mock only** (no Prometheus running here); same client was used read-only in v2 |
+| Prometheus per environment (metrics, DB latency) | implemented | tested on 25 Dec 2026 against a real Prometheus 3 watching a real two-program app (request metrics, no access key; DB latency and access keys are mock only); set `service_label` to `job` for a standard setup |
 | Grafana Loki (`/loki/api/v1/query_range`) | implemented | **mock only** |
 | Elasticsearch / OpenSearch (`_search`) | implemented | **mock only** |
 | Datadog Logs v2 (`/api/v2/logs/events/search`) | implemented | **mock only** (needs API + application key) |
@@ -131,7 +131,7 @@ Open http://localhost:8000 -> ENVIRONMENTS -> pick `demo-shop-...` -> REPORT on 
   hang is not detected as such (seen in the run above). A per-route latency metric or client-side timing would fix it.
 - Correlation is by environment + service + trace id within a window; no semantic clustering of messages.
 - Log search is SQL `LIKE` over SQLite; fine for demo volumes, not for production log volume.
-- Provider connectors (Loki, Elasticsearch, Datadog, Prometheus per environment) have not been run against real
+- Provider connectors (Loki, Elasticsearch, Datadog) have not been run against real
   accounts here. Treat them as unverified until you run `POST /environments/{id}/test` against your provider.
 - The health scheduler and correlation state live in one process; restart loses open-incident correlation (incidents and
   investigations themselves are persisted).

@@ -1,6 +1,7 @@
 # Pull-based providers. Each speaks the provider's documented HTTP API and returns raw dicts that
 # integrations.log_parsing.normalize understands. Verified only against mocked transports in this repo
 # (no provider accounts were available); see docs/INTEGRATIONS.md for live-verification status.
+import json
 import time
 from typing import Any, Callable, Dict, List, Optional
 
@@ -21,20 +22,33 @@ def _raise_for(resp: httpx.Response) -> None:
 class LokiConnector:
     """Grafana Loki: GET /loki/api/v1/query_range (LogQL)."""
     kind = "loki"
+    SERVICE_LABELS = ("service", "service_name", "app", "job")  # which one exists depends on the log shipper
 
     def __init__(self, url: str, token: Optional[str] = None, org_id: Optional[str] = None,
-                 selector: str = '{job=~".+"}', transport: Optional[httpx.BaseTransport] = None):
+                 selector: Optional[str] = None, transport: Optional[httpx.BaseTransport] = None):
         h = {"Authorization": f"Bearer {token}"} if token else {}
         if org_id:
             h["X-Scope-OrgID"] = org_id
         self.c, self.selector = _client(url, h, transport), selector
 
     def test(self) -> Dict[str, Any]:
-        r = self.c.get("/ready")
-        return {"ok": r.status_code == 200, "status": r.status_code}
+        """Asks for data instead of /ready, which can answer 200 even when the key is wrong."""
+        label = self._service_label()
+        r = self.c.get(f"/loki/api/v1/label/{label}/values")
+        _raise_for(r)
+        return {"ok": True, "status": r.status_code, "programs": sorted(r.json().get("data") or [])}
+
+    def _service_label(self) -> str:
+        r = self.c.get("/loki/api/v1/labels")
+        _raise_for(r)
+        have = r.json().get("data") or []
+        return next((n for n in self.SERVICE_LABELS if n in have), "job")
 
     def fetch(self, start: float, end: float, limit: int = 500, service: Optional[str] = None) -> List[Dict[str, Any]]:
-        sel = f'{{service="{service}"}}' if service else self.selector
+        if service:
+            sel = f"{{{self._service_label()}={json.dumps(service)}}}"
+        else:
+            sel = self.selector or f'{{{self._service_label()}=~".+"}}'
         r = self.c.get("/loki/api/v1/query_range", params={"query": sel, "start": int(start * 1e9), "end": int(end * 1e9),
                                                            "limit": limit, "direction": "backward"})
         _raise_for(r)
@@ -42,7 +56,9 @@ class LokiConnector:
         for stream in r.json().get("data", {}).get("result", []):
             labels = stream.get("stream", {})
             for ts_ns, line in stream.get("values", []):
-                rec = {"timestamp": int(ts_ns) / 1e9, "message": line, **{k: v for k, v in labels.items() if k in ("service", "level", "app")}}
+                rec = {"timestamp": int(ts_ns) / 1e9, "message": line, **{k: v for k, v in labels.items() if k in ("service", "service_name", "level", "app")}}
+                if not any(k in rec for k in self.SERVICE_LABELS) and labels.get("job"):
+                    rec["service"] = labels["job"]
                 out.append(rec)
         return out
 
@@ -115,7 +131,7 @@ def build_log_connector(cfg: Dict[str, Any], secret: Callable[[str], Optional[st
     """cfg = environment.config['log_source']; secrets resolved by name, never stored in cfg."""
     kind = (cfg or {}).get("type")
     if kind == "loki":
-        return LokiConnector(cfg["url"], secret("loki_token"), cfg.get("org_id"), cfg.get("selector", '{job=~".+"}'), transport)
+        return LokiConnector(cfg["url"], secret("loki_token"), cfg.get("org_id"), cfg.get("selector"), transport)
     if kind in ("elasticsearch", "opensearch"):
         return ElasticsearchConnector(cfg["url"], cfg.get("index", "logs-*"), secret("es_api_key"), cfg.get("username"),
                                       secret("es_password"), transport)

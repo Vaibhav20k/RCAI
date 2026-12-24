@@ -278,7 +278,10 @@
         const fix = r.recommended_remediation && r.recommended_remediation.suggested_fix;
         const reasons = (r.inferences || []).filter(i => !found || (top && i.category === top.category && i.effect === "SUPPORT")).map(i => i.because);
         const gaps = r.assumptions_and_gaps.missing_information;
+        // Prometheus numbers are shown even when no cause is proven: "37% of visits failed" is news on its own.
+        const failing = (r.observed_facts || []).map(f => /error_rate on (.+?): ([\d.]+) ratio/.exec(f.observation)).find(m => m && m[2] >= 0.01);
         return `<h4>What is wrong</h4><p>${found && top ? e(plain[top.category] || r.conclusion.statement) : "RCAI could not find the cause. It does not have enough proof, so it will not guess."}</p>
+            ${failing ? `<p>Prometheus measured that ${Math.round(failing[2] * 100)}% of requests to ${e(failing[1])} failed in the last 5 minutes.</p>` : ""}
             ${found && fix ? `<h4>What to do</h4><p>${e(fix)}</p>` : ""}
             ${found ? `<p class="quiet">Evidence score: ${Number(r.conclusion.confidence).toFixed(2)} out of 1. RCAI changed nothing on your website.</p>`
                     : `<p class="quiet">To find deeper problems, RCAI needs your website's logs. You can add them in the Logs tab.</p>`}

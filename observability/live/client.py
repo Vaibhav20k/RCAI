@@ -54,6 +54,14 @@ class PrometheusLiveClient:
         except Exception:
             return False
 
+    def test(self) -> Dict[str, Any]:
+        """A real query, so a wrong address or key fails here. Lists the programs whose web requests are measured."""
+        res = self.query_instant(f"count by ({self.service_label}) (last_over_time(http_requests_total[1d]))")
+        if res.get("status") != "success":
+            return {"ok": False, "error": str(res.get("error", "not a Prometheus answer"))[:300]}
+        names = {r.get("metric", {}).get(self.service_label) for r in res.get("data", {}).get("result", [])}
+        return {"ok": True, "programs": sorted(n for n in names if n)}
+
     def query_instant(self, query: str, time_ts: Optional[float] = None) -> Dict[str, Any]:
         params: Dict[str, Any] = {"query": query}
         if time_ts is not None:

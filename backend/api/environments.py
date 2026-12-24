@@ -217,7 +217,7 @@ def test_connectivity(env_id: str, who: str = Depends(require_api_key)):
         out["log_source"] = {"ok": False, "error": f"{type(e).__name__}: {e}"}
     prom = ctx.prometheus()
     if prom is not None:
-        out["monitoring"] = {"ok": prom.client.check_health()}
+        out["monitoring"] = prom.client.test()
     for k, v in out.items():
         m.envs.set_status(env_id, k, v)
     return ok(out)

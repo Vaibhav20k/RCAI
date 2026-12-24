@@ -16,7 +16,7 @@
         if (localStorage.getItem("rcai_terms")) loadFonts();
     </script>
     <link rel="stylesheet" href="style.css?v=6">
-    <link rel="stylesheet" href="simple.css?v=14">
+    <link rel="stylesheet" href="simple.css?v=15">
     <link rel="stylesheet" href="lab.css?v=1">
     <link rel="stylesheet" href="policies.css?v=2">
 </head>
@@ -130,6 +130,21 @@
                     <div class="s-scroll"><table><tbody id="env-detail"></tbody></table></div>
                     <div id="env-health" class="quiet"></div>
                     <button id="btn-env-test" type="button" class="s-btn">Test connections</button>
+                </details>
+                <details id="adv-connect"><summary>Connect Prometheus or Grafana Loki</summary>
+                    <p class="quiet">Use this if you already have one of these tools. Prometheus stores measurements, such as how many visits failed. Loki stores the messages your app writes. RCAI only reads them, when you ask it to find a problem.</p>
+                    <ol class="s-steps">
+                        <li><label>Choose your tool <select id="con-tool"><option value="prometheus">Prometheus (measurements)</option><option value="loki">Grafana Loki (logs)</option></select></label></li>
+                        <li><label>Paste its address <input id="con-url" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="http://localhost:9090"></label>
+                            <span id="con-hint" class="quiet">Prometheus usually ends in 9090.</span> <span class="quiet">Do not use the address of the Grafana page with your charts, usually 3000.</span></li>
+                        <li><label>Access key, only if the tool asks for one <input id="con-key" type="password" autocomplete="off"></label></li>
+                    </ol>
+                    <button id="btn-con-test" type="button" class="s-btn">Connect and test</button>
+                    <div id="con-pick" hidden>
+                        <label>Which of these runs this website? <select id="con-program"></select></label>
+                        <button id="btn-con-save" type="button" class="s-btn">Save</button>
+                    </div>
+                    <p id="con-note" role="status" hidden></p>
                 </details>
                 <details><summary>Test one page</summary>
                     <p class="quiet">Use this when only one page is slow or broken. Shows how that page answered, step by step.</p>
@@ -775,8 +790,8 @@
 
     <script src="app.js?v=11"></script>
     <script src="key.js?v=9"></script>
-    <script src="environments.js?v=9"></script>
-    <script src="simple.js?v=12"></script>
+    <script src="environments.js?v=10"></script>
+    <script src="simple.js?v=13"></script>
     <script src="lab-words.js?v=1"></script>
     <script src="lab.js?v=2"></script>
     <script src="lab-data.js?v=1"></script>

@@ -2,7 +2,7 @@
 (() => {
     const $ = (id) => document.getElementById(id);
     const e = (t) => String(t ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-    let envId = null;
+    let envId = null, envCfg = null;
 
     async function api(path, opts = {}) {
         const r = await rcaiFetch(`${API_BASE}${path}`, {...opts, headers: {...authHeaders(), ...(opts.headers || {})}});
@@ -22,11 +22,13 @@
     async function showEnv(env) {
         const changed = envId !== env.environment_id;
         envId = env.environment_id;
+        envCfg = env.config;
         if (changed) {  // nothing from the previous website may stay on screen, above all not its token
-            ["env-banner", "log-note"].forEach(id => banner("", "accent", id));
+            $("con-pick").hidden = true;
+            ["env-banner", "log-note", "con-note"].forEach(id => banner("", "accent", id));
             ["env-a-out", "log-detail"].forEach(id => { $(id).hidden = true; $(id).textContent = ""; });
             ["env-report", "env-incidents", "log-rows", "env-health"].forEach(id => { $(id).innerHTML = ""; });
-            ["log-f-q", "log-f-sev", "log-f-service", "log-f-trace", "env-a-secret", "env-a-path", "env-a-service", "env-a-file"].forEach(id => { $(id).value = ""; });
+            ["log-f-q", "log-f-sev", "log-f-service", "log-f-trace", "env-a-secret", "con-key", "con-url", "env-a-path", "env-a-service", "env-a-file"].forEach(id => { $(id).value = ""; });
         }
         const c = env.config, st = env.status || {};
         const row = (k, v) => `<tr><td>${e(k)}</td><td>${v}</td></tr>`;
@@ -44,11 +46,19 @@
         if (failed) banner(`Some details could not be loaded: ${failed.reason.message}`, "critical");
     }
 
+    // Only what the metrics tool really answered; a missing number is left out, never guessed.
+    function plainMetrics(m) {
+        if (m.error) return `could not be read (${m.error})`;
+        return [m.error_rate !== undefined && `${Math.round(m.error_rate * 100)}% of requests failed`,
+                m.p95_latency_ms !== undefined && `19 of 20 requests took less than ${(m.p95_latency_ms / 1000).toFixed(1)} s`]
+            .filter(Boolean).join(", ") || "no request numbers right now";
+    }
+
     async function loadHealth() {
         const id = envId, h = await api(`/api/v1/environments/${id}/health`);
         if (id !== envId) return;
         const rates = (h.log_error_rates_15m || []).map(s => `${e(s.service)}: ${s.errors} of ${s.total} were errors`).join("<br>") || "none received";
-        const metrics = h.metrics ? Object.entries(h.metrics).map(([k, v]) => `${e(k)}: ${e(JSON.stringify(v))}`).join("<br>") : e(h.metrics_note);
+        const metrics = h.metrics ? Object.entries(h.metrics).map(([k, v]) => `${e(k)}: ${e(plainMetrics(v))}`).join("<br>") : e(h.metrics_note);
         $("env-health").innerHTML = `<p>Logs in the last 15 minutes: ${rates}</p><p>Metrics: ${metrics}</p>`;
         RCAI_site.probed(id, (h.probes || [])[0]);
     }
@@ -172,7 +182,7 @@
 
     // Wraps a button: blocks double clicks and shows errors next to the tool instead of failing silently.
     const action = (id, fn) => async () => {
-        const note = id === "btn-env-upload" ? "log-note" : "env-banner";
+        const note = id === "btn-env-upload" ? "log-note" : id.startsWith("btn-con-") ? "con-note" : "env-banner";
         $(id).disabled = true;
         banner("Working…", "text-secondary", note);
         try { await fn(); } catch (err) { banner(err.message, "critical", note); } finally { $(id).disabled = false; }
@@ -180,7 +190,61 @@
 
     const post = (path, body) => api(`/api/v1/environments/${envId}${path}`, {method: "POST", body: JSON.stringify(body || {})});
 
+    const put = (id, config) => api(`/api/v1/environments/${id}`, {method: "PUT", body: JSON.stringify(config)});
+
+    // Plain reasons for a failed connection. The tool's own words are added at the end.
+    function whyNot(error, u) {
+        const why = /"messageId"/.test(error) && u.pathname === "/" ? "That is the Grafana page. Use the address of Prometheus or Loki itself."
+            : /HTTP 40[13]|40[13] /.test(error) ? "It asked for an access key, or the key is wrong."
+            : /connect|timed? ?out|getaddrinfo/i.test(error) ? `Nothing answered there. Check that the tool is running.${RCAI_site.isLocal(u) ? " An address with localhost only works when RCAI runs on the same computer." : ""}`
+            : "Something answered, but it is not this tool. Check the address and the number at its end.";
+        return `Not connected. Your earlier address is kept. ${why} (${String(error).slice(0, 120)})`;
+    }
+
+    // Unlike a website, a tool may have a short name such as http://prometheus:9090.
+    function toolAddress(text) {
+        try {
+            const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
+            if (["http:", "https:"].includes(u.protocol) && !u.username) return u;
+        } catch { /* reported below */ }
+        throw new Error("That does not look like an address. Try something like http://localhost:9090");
+    }
+
     const actions = {
+        "btn-con-test": async () => {
+            const id = envId, before = envCfg, tool = $("con-tool").value, key = $("con-key").value.trim(), typed = $("con-url").value.trim();
+            if (!typed) throw new Error("Paste the address of your tool first.");
+            const u = toolAddress(typed), url = (u.origin + u.pathname).replace(/\/+$/, "");
+            $("con-pick").hidden = true;
+            if (key) await post("/secrets", {name: `${tool}_token`, value: key});
+            const part = tool === "loki" ? {log_source: {type: "loki", url}}
+                : {monitoring: {type: "prometheus", url, service_label: "job", status_label: "status"}};
+            await put(id, {...before, ...part});
+            let r;
+            try {
+                r = (await api(`/api/v1/environments/${id}/test`, {method: "POST", body: "{}"}))[tool === "loki" ? "log_source" : "monitoring"];
+            } catch (err) { r = {ok: false, error: err.message}; }
+            if (!r.ok) {
+                await put(id, before);
+                await api(`/api/v1/environments/${id}/test`, {method: "POST", body: "{}"}).catch(() => {});  // the saved test result must describe the old settings again
+                throw new Error(whyNot(r.error, u));
+            }
+            await RCAI_site.reload(id);
+            $("con-key").value = "";
+            const found = r.programs || [];
+            $("con-program").innerHTML = found.map(p => `<option ${p === envCfg.app_name ? "selected" : ""}>${e(p)}</option>`).join("");
+            $("con-pick").hidden = !found.length;
+            banner(found.length ? `Connected. It knows ${found.length} program${found.length > 1 ? "s" : ""}. Choose yours and press Save.`
+                : tool === "loki" ? "Connected, but it holds no logs yet." : "Connected, but it has no visit counts RCAI can read (http_requests_total), so it cannot help yet.",
+                found.length ? "verified" : "warning", "con-note");
+        },
+        "btn-con-save": async () => {
+            const names = [...$("con-program").options].map(o => o.value), mine = $("con-program").value;
+            await put(envId, {...envCfg, app_name: mine, services: [...new Set([...(envCfg.services || []), ...names])]});
+            await RCAI_site.reload(envId);
+            $("con-pick").hidden = true;
+            banner(`Saved. RCAI now reads "${mine}" when you press Find the problem.`, "verified", "con-note");
+        },
         "btn-env-test": async () => {
             const r = await post("/test");
             await RCAI_site.reload(envId);
@@ -223,6 +287,13 @@
     document.addEventListener("DOMContentLoaded", () => {
         $("env-form").addEventListener("submit", (ev) => { ev.preventDefault(); createEnv(); });
         $("log-form").addEventListener("submit", (ev) => { ev.preventDefault(); searchLogs().catch(err => banner(err.message, "critical", "log-note")); });
+        $("con-tool").addEventListener("change", () => {
+            const loki = $("con-tool").value === "loki";
+            $("con-url").placeholder = `http://localhost:${loki ? 3100 : 9090}`;
+            $("con-hint").textContent = loki ? "Loki usually ends in 3100." : "Prometheus usually ends in 9090.";
+            $("con-pick").hidden = true;
+            banner("", "accent", "con-note");
+        });
         Object.entries(actions).forEach(([id, fn]) => $(id).addEventListener("click", action(id, fn)));
     });
 })();

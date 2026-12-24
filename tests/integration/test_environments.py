@@ -238,6 +238,8 @@ def _transport(handler):
 
 def test_loki_connector_mock():
     def h(req):
+        if req.url.path == "/loki/api/v1/labels":
+            return httpx.Response(200, json={"data": ["service", "level"]})
         assert req.url.path == "/loki/api/v1/query_range" and req.headers["Authorization"] == "Bearer t"
         return httpx.Response(200, json={"data": {"result": [{"stream": {"service": "api", "level": "error"},
                                                                "values": [["1797827400000000000", "OperationalError: too many connections"]]}]}})
@@ -278,6 +280,36 @@ def test_prometheus_per_environment_mock_does_not_inherit_global_token(monkeypat
     c = PrometheusLiveClient(base_url="http://prom", use_global_credentials=False, service_label="job", transport=_transport(h))
     m = c.query_service_metrics("shop-api")
     assert m["error_rate"] == 0.5 and set(seen) == {None}
+
+
+def test_prometheus_connection_test_lists_programs_and_reports_a_wrong_address(client, monkeypatch):
+    env_id, _ = make_env(client, monitoring={"type": "prometheus", "url": "http://prom", "service_label": "job"})
+    def prom(req):
+        assert req.url.path == "/api/v1/query" and req.url.params["query"] == "count by (job) (last_over_time(http_requests_total[1d]))"
+        return httpx.Response(200, json={"status": "success", "data": {"result": [
+            {"metric": {"job": "ml-engine"}, "value": [0, "2"]}, {"metric": {"job": "gateway"}, "value": [0, "9"]}]}})
+    m = get_runtime().environments
+    monkeypatch.setattr(m, "transport", _transport(prom))
+    assert client.post(f"/api/v1/environments/{env_id}/test").json()["data"]["monitoring"] == {"ok": True, "programs": ["gateway", "ml-engine"]}
+    monkeypatch.setattr(m, "transport", _transport(lambda r: httpx.Response(200, text="<html>Grafana</html>")))
+    assert client.post(f"/api/v1/environments/{env_id}/test").json()["data"]["monitoring"]["ok"] is False
+
+
+def test_loki_uses_the_label_the_log_shipper_really_set():
+    seen = []
+    def h(req):
+        if req.url.path == "/loki/api/v1/labels":
+            return httpx.Response(200, json={"status": "success", "data": ["container", "job"]})
+        if req.url.path == "/loki/api/v1/label/job/values":
+            return httpx.Response(200, json={"status": "success", "data": ["worker", "gateway"]})
+        seen.append(req.url.params["query"])
+        return httpx.Response(200, json={"data": {"result": [{"stream": {"job": "gateway"}, "values": [["1797827400000000000", "boom"]]}]}})
+    c = LokiConnector("http://loki", transport=_transport(h))
+    assert c.test()["programs"] == ["gateway", "worker"]
+    assert c.fetch(0, 1, service="gateway")[0]["service"] == "gateway" and c.fetch(0, 1)
+    assert seen == ['{job="gateway"}', '{job=~".+"}']
+    with pytest.raises(httpx.HTTPStatusError):  # a wrong key must not look like a working connection
+        LokiConnector("http://loki", transport=_transport(lambda r: httpx.Response(401))).test()
 
 
 # ---------------- end to end on a real local app (REAL-LOCAL) ----------------
