@@ -15,6 +15,10 @@ jobs:
       - name: Frontend syntax check
         run: for f in frontend/*.js; do node --check "$f"; done
       - name: Tests (unit, integration, contracts, eval framework)
-        run: pytest tests -q -p no:cacheprovider
+        shell: bash
+        run: pytest tests -q -p no:cacheprovider | tee /tmp/pytest.txt
+      - name: Show failing tests on the run page
+        if: failure()
+        run: grep -E "^(FAILED|ERROR)" /tmp/pytest.txt | sed 's/^/::error::/' || true
       - name: Evaluation smoke run (safety + reliability partitions)
         run: python scripts/run_eval.py --partitions safety reliability --out-dir /tmp/eval
