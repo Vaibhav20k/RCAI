@@ -334,6 +334,7 @@ def inject_scenario(scenario_id: str, who: str = Depends(require_api_key)):
     _apply_to_cluster(rt, sc)
     inc = Incident(scenario_id=f"sim_{uuid.uuid4().hex[:6]}", service=sc.incident.service or "", symptom=sc.incident.symptom,
                    severity=IncidentSeverity(sc.incident.severity), data_source="simulated", target_mode="SIMULATED")
+    rt.active_practice = inc.incident_id
     rt.store.save_incident(inc.incident_id, inc.to_agent_view().model_dump(mode="json"))
     return ok({"incident": inc.to_agent_view().model_dump(mode="json"), "data_source": "SIMULATED"})
 

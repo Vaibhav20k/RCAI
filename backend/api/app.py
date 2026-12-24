@@ -87,6 +87,9 @@ def on_startup():
     rt = get_runtime()
     if settings.RCAI_RESUME_ON_STARTUP:
         rt.resume()
+    for row in rt.store.list_practice_incidents():  # the history must survive a restart
+        inc = incidents_db.setdefault(row["incident_id"], Incident(**row))
+        _sync_status(inc, _latest_investigation(inc.incident_id))  # a finished one must not swallow new alerts
     rt.environments.start_scheduler()
     if not settings.RCAI_API_KEY:
         log.warning("RCAI_API_KEY not set: mutating endpoints accept loopback clients only")
@@ -145,6 +148,7 @@ def inject_scenario(scenario_id: str, who: str = Depends(require_api_key)):
     inc = Incident(scenario_id=f"sim_{uuid.uuid4().hex[:6]}", service=sc.service, symptom=sc.symptom_description,
                    severity=sc.severity, status=IncidentStatus.DETECTED)
     incidents_db[inc.incident_id] = inc
+    rt.active_practice = inc.incident_id
     rt.store.save_incident(inc.incident_id, inc.to_agent_view().model_dump(mode="json"))
     return {"status": "INJECTED", "scenario_id": sc.scenario_id, "incident": inc.to_agent_view().model_dump(mode="json")}
 
@@ -194,7 +198,7 @@ def get_incident(incident_id: str):
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
     rec = _latest_investigation(incident_id)
-    return {"incident": inc.to_agent_view().model_dump(mode="json"),
+    return {"incident": inc.to_agent_view().model_dump(mode="json"), "fault_active": incident_id == get_runtime().active_practice,
             "investigation": _legacy_payload(rec) if rec else None,
             "report": rec.report.model_dump(mode="json") if rec and rec.report else None,
             "outcome": rec.outcome if rec and rec.phase in (Phase.RESOLVED, Phase.ROLLED_BACK) else None}

@@ -83,6 +83,17 @@ def test_console_opens_in_simple_view_and_is_never_served_stale():
     assert TestClient(app).get("/simple.js").status_code == 200
 
 
+def test_practice_history_survives_a_restart_and_old_faults_are_not_active():
+    from backend.api.app import incidents_db
+    client = TestClient(app)
+    old, new = [client.post("/api/scenarios/inject/scenario_bad_deploy_payment").json()["incident"]["incident_id"] for _ in range(2)]
+    assert not client.get(f"/api/incidents/{old}").json()["fault_active"]
+    assert client.get(f"/api/incidents/{new}").json()["fault_active"]
+    incidents_db.clear()
+    with TestClient(app) as restarted:
+        assert {old, new} <= {i["incident_id"] for i in restarted.get("/api/incidents").json()}
+
+
 def test_render_config_lets_the_hosted_console_call_the_api():
     import re
     from pathlib import Path

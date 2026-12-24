@@ -149,6 +149,13 @@ class RCAIStore:
             rows = self._conn.execute(q, (*args, limit, offset)).fetchall()
         return [json.loads(r[0]) for r in rows]
 
+    def list_practice_incidents(self, limit: int = 200) -> List[Dict[str, Any]]:
+        """Newest incidents that belong to no saved website, oldest first."""
+        with self._lock:
+            rows = self._conn.execute("SELECT data_json FROM incidents WHERE environment_id IS NULL"
+                                      " ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+        return [json.loads(r[0]) for r in reversed(rows)]
+
     # ---------------- investigations ----------------
     def create_investigation(self, investigation_id: str, incident_id: str, phase: str, state: Dict[str, Any],
                              idempotency_key: Optional[str] = None) -> str:

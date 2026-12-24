@@ -43,6 +43,7 @@ class Runtime:
             remediation_executor=self.remediation_executor, outcome_verifier=self.outcome_verifier,
             executor=self.executor, max_tool_calls=s.MAX_TOOL_CALLS_PER_INVESTIGATION,
             confidence_threshold=s.INVESTIGATION_CONFIDENCE_THRESHOLD, decision_margin=s.DECISION_MARGIN)
+        self.active_practice: Optional[str] = None  # incident whose fault is in the simulator now; a new fault or a restart clears it
         self.eval_lock = threading.Lock()
         self.eval_thread: Optional[threading.Thread] = None
 
