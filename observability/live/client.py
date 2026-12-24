@@ -1,6 +1,7 @@
 # Live Prometheus HTTP Telemetry Client
 import os
 import time
+from functools import cached_property
 from typing import Dict, Any, List, Optional
 import httpx
 from backend.config import get_settings
@@ -36,7 +37,9 @@ class PrometheusLiveClient:
         if self.api_key:
             self._headers["X-API-Key"] = self.api_key
 
-    def _get_client(self) -> httpx.Client:
+    @cached_property
+    def _client(self) -> httpx.Client:
+        """One kept-open connection: on Windows every new one to localhost first waits about 2 s for IPv6."""
         return httpx.Client(
             base_url=self.base_url,
             headers=self._headers,
@@ -46,9 +49,8 @@ class PrometheusLiveClient:
 
     def check_health(self) -> bool:
         try:
-            with self._get_client() as client:
-                resp = client.get("/-/healthy")
-                return resp.status_code == 200
+            resp = self._client.get("/-/healthy")
+            return resp.status_code == 200
         except Exception:
             return False
 
@@ -58,10 +60,9 @@ class PrometheusLiveClient:
             params["time"] = time_ts
 
         try:
-            with self._get_client() as client:
-                resp = client.get("/api/v1/query", params=params)
-                resp.raise_for_status()
-                return resp.json()
+            resp = self._client.get("/api/v1/query", params=params)
+            resp.raise_for_status()
+            return resp.json()
         except httpx.HTTPStatusError as exc:
             return {
                 "status": "error",
@@ -95,10 +96,9 @@ class PrometheusLiveClient:
             "step": f"{step_seconds}s"
         }
         try:
-            with self._get_client() as client:
-                resp = client.get("/api/v1/query_range", params=params)
-                resp.raise_for_status()
-                return resp.json()
+            resp = self._client.get("/api/v1/query_range", params=params)
+            resp.raise_for_status()
+            return resp.json()
         except httpx.HTTPStatusError as exc:
             return {
                 "status": "error",
