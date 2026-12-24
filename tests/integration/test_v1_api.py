@@ -99,6 +99,7 @@ def test_every_script_is_served_and_only_uses_elements_that_exist():
     from pathlib import Path
     client, front = TestClient(app), Path(__file__).parents[2] / "frontend"
     page = client.get("/").text
+    assert 'href="logo.svg"' in page and client.get("/logo.svg").headers["content-type"].startswith("image/svg")
     scripts = re.findall(r'<script src="([\w-]+\.js)', page)
     assert {"app.js", "lab.js", "lab-data.js", "lab-words.js"} <= set(scripts)
     code = {s: client.get(f"/{s}").text for s in scripts}

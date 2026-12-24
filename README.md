@@ -1,3 +1,5 @@
+<img src="frontend/logo.svg" alt="" width="72">
+
 # RCAI: Root Cause Analysis Intelligence
 
 A tool-using incident investigation agent with durable state, explicit failure handling and server-side safety gates.

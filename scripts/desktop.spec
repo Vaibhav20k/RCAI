@@ -16,7 +16,7 @@ a = Analysis([str(root / "scripts/desktop.py")], pathex=[str(root)], datas=datas
 pyz = PYZ(a.pure)
 if sys.platform == "darwin":
     exe = EXE(pyz, a.scripts, exclude_binaries=True, name="RCAI", console=False)
-    app = BUNDLE(COLLECT(exe, a.binaries, a.datas, name="RCAI"), name="RCAI.app", bundle_identifier="io.github.vaibhav20k.rcai",
+    app = BUNDLE(COLLECT(exe, a.binaries, a.datas, name="RCAI"), name="RCAI.app", icon=str(root / "scripts/logo.icns"), bundle_identifier="io.github.vaibhav20k.rcai",
                  info_plist={"NSHighResolutionCapable": True, "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True}})
 else:
-    exe = EXE(pyz, a.scripts, a.binaries, a.datas, name="RCAI", console=False)
+    exe = EXE(pyz, a.scripts, a.binaries, a.datas, name="RCAI", console=False, icon=str(root / "scripts/logo.ico"))

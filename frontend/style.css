@@ -135,15 +135,15 @@ body {
     gap: 14px;
 }
 
-.brand-glyph {
-    font-family: var(--font-mono);
-    font-size: 15px;
-    font-weight: 700;
-    color: #000000;
-    background-color: var(--accent);
-    padding: 4px 10px;
-    border-radius: var(--radius-sm);
-    letter-spacing: 1px;
+.brand-logo {
+    flex: none;
+    display: block;
+}
+
+.brand-meta h1 span {
+    margin-left: 6px;
+    font-weight: 500;
+    color: var(--text-secondary);
 }
 
 .brand-meta h1 {
