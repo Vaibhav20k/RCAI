@@ -49,6 +49,17 @@ def test_full_lifecycle_requires_approval_then_resolves(setup):
     assert store.verify_chain()["valid"]
 
 
+def test_recent_release_alone_is_not_a_diagnosis():
+    # the gateway has no database or queue, so deployment starts at 0.42 and timing alone lifts it to 0.67
+    sc = scenario(incident={"service": "api-gateway", "symptom": "False alarm, nothing is failing"},
+                  environment={"deployments": [{"service": "api-gateway", "version": "9.9.9", "age_seconds": 60}]}, expected={})
+    svc = build_service(sc, EvalConfig(), apply_environment(sc, 42), RCAIStore(":memory:"), None)
+    rec = svc.run(svc.create(incident(sc)))
+    assert rec.phase == Phase.INSUFFICIENT_EVIDENCE
+    assert rec.proposal is None
+    assert "DEPLOY_TIMING_ONLY" in rec.report.root_cause_decision.description
+
+
 def test_rejection_ends_investigation_without_side_effects(setup):
     sc, cluster, store, svc = setup
     inv = svc.create(incident(sc))

@@ -8,7 +8,7 @@ from agent.hypothesis.models import HypothesisCategory, HypothesisStatus
 from agent.policies.models import RemediationProposal
 from agent.playbooks.selector import PlaybookSelector, global_playbook_selector
 from agent.llm.interface import BaseLLMBackend
-from observability.models import NormalizedEvidence
+from observability.models import EvidenceSource, NormalizedEvidence
 
 class RootCauseVerifier:
     def __init__(
@@ -93,6 +93,20 @@ class RootCauseVerifier:
                 description="INSUFFICIENT_EVIDENCE: No valid verified evidence records ground the proposed hypothesis",
                 confidence=0.0,
                 unresolved_questions=["Evidence provenance verification failed"],
+                is_unknown=True
+            )
+
+        # 3b. A recent release is a coincidence until some other source shows the service failing
+        if all(state.evidence_store[ev_id].source == EvidenceSource.DEPLOYMENTS for ev_id in valid_supporting):
+            return RootCauseDecision(
+                decision_id=decision_id,
+                incident_id=state.incident.incident_id,
+                root_cause_service="UNKNOWN",
+                root_cause_category=HypothesisCategory.UNKNOWN,
+                description=f"DEPLOY_TIMING_ONLY: {top_h.target_service} was released shortly before the incident, "
+                            "but nothing else shows that the release caused it",
+                confidence=round(top_h.confidence, 3),
+                unresolved_questions=[f"Need error logs from {top_h.target_service} that point to the release"],
                 is_unknown=True
             )
 
