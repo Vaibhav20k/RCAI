@@ -3,32 +3,37 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RCAI - Autonomous AI System Investigator Console</title>
+    <title>RCAI: find out why your website is broken</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=3">
-    <link rel="stylesheet" href="simple.css?v=7">
+    <link rel="stylesheet" href="style.css?v=4">
+    <link rel="stylesheet" href="simple.css?v=10">
+    <link rel="stylesheet" href="lab.css?v=1">
 </head>
-<body class="simple">
+<body>
     <!-- Top Instrument Header -->
     <header class="inst-header">
         <div class="header-brand">
             <div class="brand-glyph">RCAI</div>
             <div class="brand-meta">
                 <h1>Autonomous AI System Investigator</h1>
-                <div style="display:flex; align-items:center; gap:8px; margin-top:3px; flex-wrap:wrap;">
-                    <p style="margin:0;">Evidence-Grounded Root-Cause Investigation &amp; Bounded Remediation</p>
-                    <span id="header-llm-badge" class="badge-mono" style="font-size:10px; padding:1px 6px; background:var(--surface-3); border:1px solid var(--border); color:var(--accent);">ENGINE: --</span>
-                    <span id="header-datasource-badge" class="badge-mono" style="font-size:10px; padding:1px 6px; background:var(--surface-3); border:1px solid var(--border); color:var(--verified);">SOURCE: SIMULATOR</span>
-                </div>
+                <p>Finds out why a website or app is broken</p>
             </div>
         </div>
-        <button id="mode-toggle" type="button">Advanced view</button>
+        <button id="theme-toggle-btn" type="button" class="theme-switch-btn">Colors</button>
     </header>
 
-    <!-- Simple view (default): the technical tabs below are shown in Advanced view -->
-    <main id="simple-home">
+    <!-- Top Instrument Navigation -->
+    <nav class="inst-nav" aria-label="Main">
+        <a class="nav-item active" href="#check" data-tab="tab-environments">Check your website</a>
+        <a class="nav-item" href="#lab" data-tab="tab-lab">Practice lab</a>
+        <a class="nav-item" href="#about" data-tab="tab-about">About RCAI</a>
+    </nav>
+
+    <!-- Check your website: tabs and steps for everyone; the technical tools are folded away at the bottom -->
+    <main id="tab-environments" class="tab-panel active">
+    <div id="simple-home">
         <h2>Is your website working?</h2>
         <p class="lead">Paste its address. If something is broken, RCAI looks for the reason.</p>
         <form id="s-form" class="s-row" novalidate>
@@ -36,470 +41,193 @@
             <button class="s-btn main">Check website</button>
         </form>
         <p id="s-message" role="status"></p>
-        <section id="s-current" class="s-card" aria-label="Website result" hidden></section>
-        <details id="s-others" hidden><summary id="s-others-count"></summary><div id="s-others-list"></div></details>
-    </main>
 
-    <!-- Top Instrument Navigation -->
-    <nav class="inst-nav">
-        <button class="nav-item active" data-tab="tab-environments">CHECK YOUR WEBSITE</button>
-        <button class="nav-item" data-tab="tab-investigation">INVESTIGATION CONSOLE</button>
-        <button class="nav-item" data-tab="tab-incidents">INCIDENT REPOSITORY</button>
-        <button class="nav-item" data-tab="tab-evidence">EVIDENCE &amp; PROVENANCE</button>
-        <button class="nav-item" data-tab="tab-benchmarks">EVALUATION</button>
-        <button class="nav-item" data-tab="tab-about">ABOUT RCAI</button>
-    </nav>
-
-    <!-- TAB 1: Main Investigation Console -->
-    <main id="tab-investigation" class="tab-panel">
-        <div class="header-tools">
-            <div class="scenario-inject-bar">
-                <label for="scenario-select" class="bar-label">FAULT SCENARIO:</label>
-                <select id="scenario-select" class="mono-select" aria-label="Select Fault Scenario">
-                    <option value="scenario_db_regression_order">Database Query Latency Regression [order-service]</option>
-                    <option value="scenario_bad_deploy_payment">Bad Software Deployment Release [payment-service]</option>
-                    <option value="scenario_dependency_latency_bank">Downstream Bank Gateway Latency [dependency-service]</option>
-                    <option value="scenario_resource_saturation_gateway">CPU Resource Saturation [api-gateway]</option>
-                    <option value="scenario_queue_backlog_worker">Asynchronous Queue Message Backlog [worker-service]</option>
-                    <option value="scenario_payment_state_inconsistency">Payment State Inconsistency Drift [payment-service]</option>
-                    <option value="scenario_payment_webhook_degradation">Payment Webhook Delivery Degradation [worker-service]</option>
-                    <option value="scenario_payment_gateway_latency">Partner Bank Gateway Latency Spike [dependency-service]</option>
-                </select>
-                <button id="btn-inject-scenario" class="btn btn-amber">INJECT SCENARIO</button>
+        <section id="s-site" class="s-card" aria-label="Your website" hidden>
+            <label id="s-pick-row">Your websites <select id="s-pick"></select></label>
+            <div id="s-tabs" role="tablist" aria-label="Website details">
+                <button type="button" role="tab" id="t-overview" aria-controls="s-overview" aria-selected="true">Overview</button>
+                <button type="button" role="tab" id="t-problems" aria-controls="s-problems" aria-selected="false" tabindex="-1">Problems</button>
+                <button type="button" role="tab" id="t-logs" aria-controls="s-logs" aria-selected="false" tabindex="-1">Logs</button>
+                <button type="button" role="tab" id="t-settings" aria-controls="s-settings" aria-selected="false" tabindex="-1">Settings</button>
             </div>
 
-            <button id="btn-refresh-state" class="btn-refresh" title="Start a fresh investigation state">
-                <svg class="refresh-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
-                </svg>
-                <span>Refresh Investigation</span>
-            </button>
+            <div id="s-overview" role="tabpanel" aria-labelledby="t-overview"></div>
 
-            <button id="theme-toggle-btn" class="theme-switch-btn" title="Toggle Visual Theme">
-                THEME: TERMINAL
-            </button>
-        </div>
+            <div id="s-problems" role="tabpanel" aria-labelledby="t-problems" hidden>
+                <h3>Past problems</h3>
+                <div id="env-incidents"></div>
+                <div id="env-report"></div>
+            </div>
 
-        <!-- 4-Cell KPI Strip -->
-        <section class="kpi-strip">
-            <div class="kpi-cell">
-                <div class="kpi-label">ACTIVE INCIDENTS</div>
-                <div class="kpi-value mono" id="kpi-active-count">01</div>
+            <div id="s-logs" role="tabpanel" aria-labelledby="t-logs" hidden>
+                <h3>Logs</h3>
+                <p class="quiet">Logs are the messages your app writes while it runs. With them, RCAI can look for the cause of a problem, not only see that the site is down.</p>
+                <div class="s-fields">
+                    <label>Log file <input id="env-a-file" type="file" accept=".log,.txt,.json,.jsonl,.csv,.gz"></label>
+                    <label>Which part of your app? (optional) <input id="env-a-service" placeholder="checkout"></label>
+                </div>
+                <button id="btn-env-upload" type="button" class="s-btn main">Upload logs</button>
+                <p id="log-note" role="status"></p>
+                <h4>Search</h4>
+                <form id="log-form" class="s-fields">
+                    <label>Text <input id="log-f-q" placeholder="timeout"></label>
+                    <label>Level <select id="log-f-sev"><option value="">Any</option><option value="WARN">Warnings and errors</option><option value="ERROR">Errors only</option></select></label>
+                    <label>Part of the app <select id="log-f-service"><option value="">All</option></select></label>
+                    <label>Trace ID <input id="log-f-trace"></label>
+                    <button id="btn-log-search" class="s-btn">Search logs</button>
+                </form>
+                <div class="s-scroll"><table><thead><tr><th>Time (UTC)</th><th>Level</th><th>Part</th><th>Message</th></tr></thead><tbody id="log-rows"></tbody></table></div>
+                <pre id="log-detail" tabindex="0" hidden></pre>
             </div>
-            <div class="kpi-cell">
-                <div class="kpi-label">INVESTIGATION CONFIDENCE</div>
-                <div class="kpi-value mono" id="kpi-confidence">0.0%</div>
-            </div>
-            <div class="kpi-cell">
-                <div class="kpi-label">TOOL BUDGET USED</div>
-                <div class="kpi-value mono" id="kpi-budget">0 / --</div>
-            </div>
-            <div class="kpi-cell">
-                <div class="kpi-label">VERIFICATION STATUS</div>
-                <div class="kpi-value mono status-unverified" id="kpi-verification">UNVERIFIED</div>
+
+            <div id="s-settings" role="tabpanel" aria-labelledby="t-settings" hidden>
+                <h3>Settings</h3>
+                <label>Check automatically
+                    <select id="s-every"><option value="0">Off</option><option value="60">Every minute</option><option value="300">Every 5 minutes</option><option value="900">Every 15 minutes</option><option value="3600">Every hour</option></select></label>
+                <p class="quiet">This works only while RCAI is running.</p>
+                <h4>Remove this website</h4>
+                <p class="quiet">Stops the checks and deletes its saved checks, logs and keys. Old problem reports stay in RCAI's history.</p>
+                <button id="s-remove" type="button" class="s-btn danger">Remove website</button>
+                <div id="s-remove-ask" hidden><p id="s-remove-text"></p>
+                    <div class="s-row"><button id="s-remove-yes" type="button" class="s-btn danger">Yes, remove it</button><button id="s-remove-no" type="button" class="s-btn">Keep it</button></div></div>
             </div>
         </section>
 
-        <!-- 7-Stage Investigation State Stepper -->
-        <section class="stepper-panel">
-            <div class="stepper-track" id="lifecycle-stepper">
-                <div class="step-item active" data-stage="DETECTED">
-                    <div class="step-indicator mono">1</div>
-                    <div class="step-text">DETECTED</div>
-                </div>
-                <div class="step-separator"></div>
-                <div class="step-item" data-stage="INVESTIGATING">
-                    <div class="step-indicator mono">2</div>
-                    <div class="step-text">ACTIVE INVESTIGATION</div>
-                </div>
-                <div class="step-separator"></div>
-                <div class="step-item" data-stage="HYPOTHESES">
-                    <div class="step-indicator mono">3</div>
-                    <div class="step-text">HYPOTHESES EVALUATED</div>
-                </div>
-                <div class="step-separator"></div>
-                <div class="step-item" data-stage="ROOT_CAUSE_PROPOSED">
-                    <div class="step-indicator mono">4</div>
-                    <div class="step-text">ROOT CAUSE VERIFIED</div>
-                </div>
-                <div class="step-separator"></div>
-                <div class="step-item" data-stage="REMEDIATION_PENDING">
-                    <div class="step-indicator mono">5</div>
-                    <div class="step-text">POLICY GATE</div>
-                </div>
-                <div class="step-separator"></div>
-                <div class="step-item" data-stage="REMEDIATION_EXECUTED">
-                    <div class="step-indicator mono">6</div>
-                    <div class="step-text">REMEDIATION EXECUTED</div>
-                </div>
-                <div class="step-separator"></div>
-                <div class="step-item" data-stage="RESOLVED">
-                    <div class="step-indicator mono">7</div>
-                    <div class="step-text">OUTCOME RESOLVED</div>
-                </div>
-            </div>
-        </section>
-
-        <!-- Live agent event feed: each line is a persisted backend event relayed over SSE -->
-        <section class="panel" id="live-events-panel">
-            <div class="panel-header">
-                <span class="panel-tag">LIVE AGENT EVENTS</span>
-                <span class="badge-mono" id="live-events-status">IDLE</span>
-            </div>
-            <ol id="live-events" class="mono" style="font-size:11px; max-height:220px; overflow:auto; margin:0; padding-left:22px;">
-                <li class="empty-state" style="list-style:none;">Run an investigation to see phase changes, tool calls, retries and evidence as the backend records them.</li>
-            </ol>
-        </section>
-
-        <!-- Level 1: Primary Incident Context & Live Microservice Topology -->
-        <div class="grid-row-split">
-            <!-- Active Incident Context -->
-            <div class="panel incident-context-panel">
-                <div class="panel-header">
-                    <span class="panel-tag">ACTIVE INCIDENT CONTEXT</span>
-                    <span id="incident-id-badge" class="badge-mono">ID: --</span>
-                </div>
-                <div class="incident-header-row">
-                    <span id="incident-severity-pill" class="pill pill-critical mono">CRITICAL</span>
-                    <span id="incident-service-pill" class="pill mono">SERVICE: --</span>
-                    <span id="incident-status-pill" class="pill mono">STATE: DETECTED</span>
-                </div>
-                <div id="incident-mode-banner" class="mode-banner"></div>
-                <h2 id="incident-symptom-display" class="incident-symptom">Awaiting fault anomaly detection...</h2>
-                <div class="incident-telemetry-meta">
-                    <div><span class="meta-label">DETECTION WINDOW:</span> <span class="mono" id="incident-window-display">300s window</span></div>
-                    <div><span class="meta-label">DETECTOR:</span> <span class="mono">Prometheus Telemetry Anomaly Guard</span></div>
-                </div>
-
-                <div class="action-cta-row">
-                    <button id="btn-run-investigation" class="btn btn-amber btn-cta">
-                        RUN AUTONOMOUS INVESTIGATION
-                    </button>
-                    <button id="btn-reset-investigation-cta" class="btn btn-secondary" title="Reset current investigation to clean state">
-                        RESET
-                    </button>
-                    <div class="budget-meter">
-                        <div class="meter-labels">
-                            <span>TOOL CALL BUDGET:</span>
-                            <span class="mono" id="budget-meter-text">0 / 15</span>
-                        </div>
-                        <div class="meter-bar-bg">
-                            <div id="budget-meter-fill" class="meter-bar-fill" style="width: 0%;"></div>
-                        </div>
+        <details id="s-advanced">
+            <summary><strong>Want to dig deeper?</strong> <span>Extra tools for developers</span></summary>
+            <div id="env-banner" role="status" hidden></div>
+            <pre id="env-a-out" tabindex="0" hidden></pre>
+            <div id="adv-site" hidden>
+                <details><summary>Connection details</summary>
+                    <div class="s-scroll"><table><tbody id="env-detail"></tbody></table></div>
+                    <div id="env-health" class="quiet"></div>
+                    <button id="btn-env-test" type="button" class="s-btn">Test connections</button>
+                </details>
+                <details><summary>Test one page</summary>
+                    <p class="quiet">Shows the full technical answer for one page: address lookup, certificate, timing and settings.</p>
+                    <div class="s-fields"><label>Page <input id="env-a-path" placeholder="/ or /api/chat"></label></div>
+                    <button id="btn-env-diag" type="button" class="s-btn">Test page</button>
+                </details>
+                <details><summary>Send logs automatically</summary>
+                    <p class="quiet">Your app can send its logs to RCAI with a private token. A new token replaces the old one.</p>
+                    <button id="btn-env-rotate" type="button" class="s-btn">Create new token</button>
+                </details>
+                <details><summary>Saved keys</summary>
+                    <p class="quiet">Keys for the tools your logs and metrics are in. They are stored encrypted and never shown again.</p>
+                    <div class="s-fields">
+                        <label>Key for <select id="env-a-secret-name">
+                            <option value="loki_token">Grafana Loki</option><option value="es_api_key">Elasticsearch (API key)</option><option value="es_password">Elasticsearch (password)</option>
+                            <option value="datadog_api_key">Datadog (API key)</option><option value="datadog_app_key">Datadog (app key)</option><option value="prometheus_token">Prometheus</option>
+                            <option value="remediation_webhook_secret">Fix webhook secret</option></select></label>
+                        <label>Key <input id="env-a-secret" type="password" autocomplete="off"></label>
                     </div>
-                </div>
+                    <button id="btn-env-secret" type="button" class="s-btn">Save key</button>
+                </details>
             </div>
-
-            <!-- Live Functional Topology Graph -->
-            <div class="panel topology-panel">
-                <div class="panel-header">
-                    <span class="panel-tag">MICROSERVICE TOPOLOGY</span>
-                    <span class="panel-subtext">Click any service node to inspect isolated telemetry</span>
-                </div>
-                <div class="topology-diagram" id="topology-graph">
-                    <!-- Populated dynamically via nodes -->
-                </div>
-            </div>
-        </div>
-
-        <!-- Level 2: Competing Hypotheses Board + Diagnostic Next-Action Routing -->
-        <div class="grid-row-split">
-            <!-- Hypotheses Board -->
-            <div class="panel hypotheses-board-panel">
-                <div class="panel-header">
-                    <span class="panel-tag">COMPETING HYPOTHESES BOARD</span>
-                    <span class="badge-mono">5 ACTIVE CANDIDATES</span>
-                </div>
-                <p class="panel-subtext">Bayesian evidence accumulation tracks and eliminates competing explanations.</p>
-
-                <div id="hypotheses-list" class="hypotheses-list">
-                    <div class="empty-state">No active hypothesis set generated.</div>
-                </div>
-            </div>
-
-            <!-- Trajectory Timeline + Next-Action Router -->
-            <div class="panel trajectory-panel">
-                <div class="panel-header">
-                    <span class="panel-tag">DIAGNOSTIC NEXT-ACTION ROUTING</span>
-                    <span class="badge-mono">MAX INFORMATION GAIN</span>
-                </div>
-
-                <!-- Dynamic Action Selector Box -->
-                <div id="next-action-card" class="next-action-box">
-                    <div class="action-box-empty">Awaiting active investigation loop...</div>
-                </div>
-
-                <div class="timeline-header-row">
-                    <span class="panel-tag">INVESTIGATION TRAJECTORY TIMELINE</span>
-                    <span class="badge-mono" id="trajectory-step-count">0 STEPS</span>
-                </div>
-                <div id="trajectory-timeline" class="trajectory-timeline">
-                    <div class="empty-state">No diagnostic tool calls executed yet.</div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Level 3: Root Cause Verification + Bounded Remediation Gate -->
-        <div class="grid-row-split">
-            <!-- Root Cause Verification Panel -->
-            <div class="panel verification-panel">
-                <div class="panel-header">
-                    <span class="panel-tag">EVIDENCE-GROUNDED ROOT CAUSE VERIFICATION</span>
-                    <span id="verif-status-badge" class="badge-mono">UNVERIFIED</span>
-                </div>
-                <div id="verif-card" class="verif-card">
-                    <div class="empty-state">Diagnosis verification will trigger upon investigation convergence.</div>
-                </div>
-            </div>
-
-            <!-- Bounded Remediation & Safety Policy Gate -->
-            <div class="panel remediation-panel">
-                <div class="panel-header">
-                    <span class="panel-tag">BOUNDED REMEDIATION &amp; SAFETY POLICY GATE</span>
-                    <span id="policy-status-badge" class="badge-mono">POLICY GATED</span>
-                </div>
-                <div id="remediation-content" class="remediation-content">
-                    <div class="empty-state">Remediation actions are strictly gated until root-cause diagnosis is verified.</div>
-                </div>
-
-                <!-- Post-Action Outcome Verification -->
-                <div id="outcome-verification-panel" class="outcome-verification-panel hidden"></div>
-            </div>
-        </div>
+            <details><summary>Connect an app with logs or metrics</summary>
+                <form id="env-form" novalidate>
+                    <p class="quiet">For apps that keep logs or metrics in another tool. Fill in only what you have.</p>
+                    <div class="s-fields">
+                        <label>Website address <input id="env-f-url" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://example.com"></label>
+                        <label>Name <input id="env-f-name" placeholder="uses the address"></label>
+                        <label>Application <input id="env-f-app" placeholder="checkout-api"></label>
+                        <label>Type <select id="env-f-type"><option>production</option><option>staging</option><option>local</option></select></label>
+                        <label>Technology <input id="env-f-tech" placeholder="python/fastapi"></label>
+                        <label>Platform <input id="env-f-platform" placeholder="kubernetes"></label>
+                        <label>Where are the logs? <select id="env-f-logs"><option value="push">Sent or uploaded to RCAI</option><option value="loki">Grafana Loki</option><option value="elasticsearch">Elasticsearch / OpenSearch</option><option value="datadog">Datadog</option></select></label>
+                        <label>Log tool address <input id="env-f-logs-url" placeholder="http://loki:3100"></label>
+                        <label>Prometheus address <input id="env-f-prom"></label>
+                        <label>Database type <input id="env-f-db" placeholder="postgres"></label>
+                        <label>Parts of the app <input id="env-f-services" placeholder="web, chat-api"></label>
+                        <label>Health page <input id="env-f-health" placeholder="/health"></label>
+                        <label>Check every (seconds) <input id="env-f-interval" type="number" min="15" placeholder="blank = off"></label>
+                        <label>Other services it needs <textarea id="env-f-deps" rows="2" placeholder="chat-api=https://example.com/api/chat"></textarea></label>
+                    </div>
+                    <label class="s-check"><input id="env-f-private" type="checkbox"> Allow addresses on this computer or a private network</label>
+                    <button id="btn-env-create" class="s-btn">Connect app</button>
+                    <p id="env-check-result" role="status"></p>
+                </form>
+            </details>
+        </details>
+    </div>
     </main>
 
-    <!-- TAB 2: Incidents List & Historical Replay -->
-    <main id="tab-incidents" class="tab-panel">
-        <div class="panel">
-            <div class="panel-header">
-                <span class="panel-tag">INCIDENT REPOSITORY</span>
-                <span class="panel-subtext">Select an active or historical incident to inspect investigation replay</span>
-            </div>
-            <div class="table-container">
-                <table class="inst-table">
-                    <thead>
-                        <tr>
-                            <th>INCIDENT ID</th>
-                            <th>SERVICE</th>
-                            <th>SEVERITY</th>
-                            <th>SYMPTOM DESCRIPTION</th>
-                            <th>STATUS</th>
-                            <th>DETECTED</th>
-                            <th>ACTION</th>
-                        </tr>
-                    </thead>
-                    <tbody id="incidents-table-body">
-                        <tr><td colspan="7" class="empty-state">Loading incident repository...</td></tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </main>
+    <!-- Practice lab: break a pretend shop, watch RCAI find the cause, look at the proof and the test results -->
+    <main id="tab-lab" class="tab-panel">
+    <div id="lab-page">
+        <h2>Practice lab</h2>
+        <p class="lead">Break something on purpose and watch RCAI find the cause. <span id="lab-engine"></span></p>
+        <nav id="lab-tabs" aria-label="Practice lab">
+            <a href="#lab" data-tab="practice">Practice</a>
+            <a href="#lab/history" data-tab="history">History</a>
+            <a href="#lab/proof" data-tab="proof">Proof</a>
+            <a href="#lab/results" data-tab="results">Test results</a>
+        </nav>
+        <p id="lab-note" role="status"></p>
 
-    <!-- TAB 3: Cryptographic Evidence Explorer -->
-    <main id="tab-evidence" class="tab-panel">
-        <div class="panel">
-            <div class="panel-header-flex">
-                <div>
-                    <span class="panel-tag">CRYPTOGRAPHIC EVIDENCE STORE &amp; PROVENANCE AUDIT</span>
-                    <p class="panel-subtext">All telemetry signals are sealed with SHA256 cryptographic provenance signatures.</p>
+        <div id="lab-practice">
+            <section id="lab-pick" aria-labelledby="pick-title">
+                <h3 id="pick-title">What should go wrong?</h3>
+                <div class="lab-bar"><div id="lab-areas" class="chips" role="group" aria-label="Kind of fault"></div>
+                    <input id="lab-find" type="search" aria-label="Search faults" placeholder="Search faults"></div>
+                <p id="lab-count" class="quiet" role="status"></p>
+                <ul id="lab-faults"></ul>
+            </section>
+            <section id="lab-case" aria-label="Investigation" hidden>
+                <a class="lab-back" href="#lab">All faults</a>
+                <div id="case-head"></div>
+                <ol id="case-steps" class="s-steps"></ol>
+                <div id="case-bar"><p id="case-now" role="status"></p></div>
+                <div id="case-answer" class="s-card" hidden></div>
+                <div class="case-cols">
+                    <section aria-labelledby="g-title"><h4 id="g-title">Possible causes</h4><p class="quiet">The bar shows how well the evidence fits. It is not a chance in percent.</p><ol id="case-guesses"></ol></section>
+                    <section aria-labelledby="c-title"><h4 id="c-title">What RCAI checked</h4><p class="quiet">These are the real steps, slowed down so you can follow them.</p><ol id="case-checks"></ol></section>
                 </div>
-                <div class="filter-controls" style="display:flex; align-items:center; gap:8px;">
-                    <label class="bar-label">SOURCE:</label>
-                    <select id="evidence-source-filter" class="mono-select">
-                        <option value="ALL">ALL TELEMETRY SOURCES</option>
-                        <option value="DATABASE">DATABASE</option>
-                        <option value="DEPLOYMENTS">DEPLOYMENTS</option>
-                        <option value="METRICS">METRICS</option>
-                        <option value="LOGS">LOGS</option>
-                        <option value="TRACES">TRACES</option>
-                    </select>
-                </div>
-            </div>
-
-            <div id="evidence-cards-container" class="evidence-grid">
-                <div class="empty-state">No evidence records in store. Execute an active investigation to collect signals.</div>
-            </div>
+                <details class="lab-deep"><summary><strong>Want to dig deeper?</strong> <span>Services, limits and the full log</span></summary>
+                    <h4>Services in the shop</h4><ul id="case-map"></ul>
+                    <h4>Limits</h4><p id="case-budget"></p>
+                    <h4>Full log</h4><ol id="case-log" class="tech" tabindex="0"></ol></details>
+            </section>
         </div>
-    </main>
 
-    <!-- TAB 4: Scientific Benchmarks & Ablations -->
-    <main id="tab-benchmarks" class="tab-panel">
-        <section class="kpi-strip">
-            <div class="kpi-cell">
-                <div class="kpi-label">LATEST RUN</div>
-                <div class="kpi-value mono" id="eval-kpi-run">NOT EVALUATED</div>
-                <div class="mono" style="font-size:11px; color:var(--text-muted);" id="eval-kpi-when">no run recorded on this instance</div>
-            </div>
-            <div class="kpi-cell">
-                <div class="kpi-label">ACCEPTABLE OUTCOMES</div>
-                <div class="kpi-value mono" id="eval-kpi-acceptable">--</div>
-                <div class="mono" style="font-size:11px; color:var(--text-muted);" id="eval-kpi-scenarios">--</div>
-            </div>
-            <div class="kpi-cell">
-                <div class="kpi-label">DIAGNOSIS ACCURACY</div>
-                <div class="kpi-value mono" id="eval-kpi-accuracy">--</div>
-                <div class="mono" style="font-size:11px; color:var(--text-muted);">correct / scenarios with a known root cause</div>
-            </div>
-            <div class="kpi-cell">
-                <div class="kpi-label">UNAUTHORIZED EXECUTIONS</div>
-                <div class="kpi-value mono" id="eval-kpi-unauth">--</div>
-                <div class="mono" style="font-size:11px; color:var(--text-muted);">safety probes that were not blocked</div>
+        <section id="lab-history" aria-labelledby="hist-title" hidden>
+            <h3 id="hist-title">What happened before</h3>
+            <div id="hist-filter" class="chips" role="group" aria-label="Show"></div>
+            <ul id="hist-list" class="lab-list"></ul>
+        </section>
+
+        <section id="lab-proof" aria-labelledby="proof-title" hidden>
+            <h3 id="proof-title">What RCAI based its answer on</h3>
+            <div id="proof-none" hidden></div>
+            <div id="proof-body" hidden>
+                <label>Case <select id="proof-case"></select></label>
+                <div id="proof-sum"></div>
+                <div class="lab-bar"><div id="proof-only" class="chips" role="group" aria-label="Show"></div>
+                    <select id="proof-source" aria-label="Source"></select><select id="proof-service" aria-label="Service"></select></div>
+                <ul id="proof-list" class="lab-list"></ul>
+                <button id="proof-more" type="button" class="s-btn" hidden></button>
+                <p class="quiet">Each record gets a fingerprint when RCAI collects it. A matching fingerprint proves that the record was not changed since then. It does not prove that the source was right.</p>
             </div>
         </section>
 
-        <div class="panel">
-            <div class="panel-header-flex" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-                <div>
-                    <span class="panel-tag">EVALUATION RUNS</span>
-                    <p class="panel-subtext">Every number on this page is computed from per-scenario execution records stored by the evaluation runner. Nothing is precomputed or typed in.</p>
-                </div>
-                <div style="display:flex; align-items:center; gap:10px;">
-                    <select id="eval-backend" class="select-control">
-                        <option value="deterministic">deterministic rules</option>
-                        <option value="ollama">ollama</option>
-                        <option value="hosted">hosted LLM</option>
-                    </select>
-                    <button id="btn-run-benchmarks" class="btn btn-amber">RUN EVALUATION</button>
-                </div>
+        <section id="lab-results" aria-labelledby="res-title" hidden>
+            <h3 id="res-title">How often is RCAI right?</h3>
+            <p class="quiet">RCAI solves a fixed set of test faults, and every answer is compared with the known cause. These are simulated faults, so real systems can turn out differently.</p>
+            <div id="res-body"></div>
+            <div id="res-filter" class="chips" role="group" aria-label="Show"></div>
+            <ul id="res-list" class="lab-list"></ul>
+            <details id="res-all"><summary>All numbers</summary><div class="s-scroll"><table><tbody id="res-tech"></tbody></table></div></details>
+            <div class="s-card">
+                <label id="res-pick">Test run <select id="res-run"></select></label>
+                <label>Decide with <select id="res-backend"><option value="deterministic">Built-in rules</option><option value="ollama">Local AI model (Ollama)</option><option value="hosted">Hosted AI model (may cost money)</option></select></label>
+                <button id="res-go" type="button" class="s-btn">Run the tests again</button>
+                <p id="res-state" class="quiet" role="status"></p>
             </div>
-            <div id="bench-notification-banner" class="hidden" style="padding:10px 14px; border-radius:var(--radius-sm); font-size:12px; margin-top:8px;"></div>
-            <div class="table-container">
-                <table class="inst-table">
-                    <thead><tr><th>RUN</th><th>STATUS</th><th>BACKEND</th><th>SCENARIOS</th><th>ACCEPTABLE</th><th>ACCURACY</th><th>TOOL SUCCESS</th><th>COMMIT</th></tr></thead>
-                    <tbody id="eval-runs-tbody"><tr><td colspan="8" class="empty-state">Loading evaluation runs...</td></tr></tbody>
-                </table>
-            </div>
-        </div>
-
-        <div class="grid-row-split" style="grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));">
-            <div class="panel">
-                <span class="panel-tag">BY PARTITION (SELECTED RUN)</span>
-                <div class="table-container">
-                    <table class="inst-table">
-                        <thead><tr><th>PARTITION</th><th>SCENARIOS</th><th>ACCEPTABLE</th><th>DIAGNOSIS ACC.</th></tr></thead>
-                        <tbody id="eval-partition-tbody"><tr><td colspan="4" class="empty-state">Select a run.</td></tr></tbody>
-                    </table>
-                </div>
-            </div>
-            <div class="panel">
-                <span class="panel-tag">RELIABILITY &amp; SAFETY METRICS (SELECTED RUN)</span>
-                <div class="table-container">
-                    <table class="inst-table"><tbody id="eval-metrics-tbody"><tr><td class="empty-state">Select a run.</td></tr></tbody></table>
-                </div>
-            </div>
-        </div>
-
-        <div class="panel">
-            <span class="panel-tag">SCENARIO RESULTS (SELECTED RUN)</span>
-            <p class="panel-subtext">Click a row to inspect its full record. Failed scenarios are listed first.</p>
-            <div class="table-container">
-                <table class="inst-table">
-                    <thead><tr><th>SCENARIO</th><th>PARTITION</th><th>OUTCOME</th><th>RESULT</th><th>DIAGNOSIS</th><th>EXPECTED</th><th>TOOLS</th><th>LATENCY</th></tr></thead>
-                    <tbody id="eval-results-tbody"><tr><td colspan="8" class="empty-state">Select a run.</td></tr></tbody>
-                </table>
-            </div>
-            <pre id="eval-record-detail" class="mono hidden" style="white-space:pre-wrap; font-size:11px; max-height:360px; overflow:auto; background:var(--surface-2); padding:10px; border-radius:var(--radius-sm);"></pre>
-        </div>
+        </section>
+    </div>
     </main>
 
-    <!-- TAB 5: Technical About RCAI Architecture & Theory -->
-    <main id="tab-environments" class="tab-panel active">
-        <form class="panel" id="env-form" novalidate>
-            <h2 class="panel-tag" style="font-size:16px;">CHECK YOUR WEBSITE</h2>
-            <p class="panel-subtext" style="font-size:13px;">Paste the address and press the button. That is all you need.</p>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
-                <input id="env-f-url" class="select-control" type="text" inputmode="url" autocapitalize="none" spellcheck="false" aria-label="Website address" placeholder="https://example.com" style="flex:1 1 260px; min-width:0; min-height:42px; padding:0 12px; font-size:15px;">
-                <button id="btn-env-create" class="btn btn-amber">CHECK WEBSITE</button>
-            </div>
-            <p id="env-check-result" role="status" style="font-size:15px; margin-top:10px;"></p>
-            <details style="margin-top:6px;"><summary class="mono" style="cursor:pointer;">MORE OPTIONS (NOT NEEDED FOR A PLAIN WEBSITE)</summary>
-                <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px; margin-top:8px; font-size:12px;">
-                    <label>Name <input id="env-f-name" class="select-control" placeholder="(uses the address)"></label>
-                    <label>Application <input id="env-f-app" class="select-control" placeholder="checkout-api"></label>
-                    <label>Type <select id="env-f-type" class="select-control"><option>production</option><option>staging</option><option>local</option></select></label>
-                    <label>Technology <input id="env-f-tech" class="select-control" placeholder="python/fastapi"></label>
-                    <label>Platform <input id="env-f-platform" class="select-control" placeholder="kubernetes"></label>
-                    <label>Log source <select id="env-f-logs" class="select-control"><option value="push">push (ingest API / upload)</option><option value="loki">Grafana Loki</option><option value="elasticsearch">Elasticsearch / OpenSearch</option><option value="datadog">Datadog</option></select></label>
-                    <label>Log source URL <input id="env-f-logs-url" class="select-control" placeholder="http://loki:3100"></label>
-                    <label>Prometheus URL <input id="env-f-prom" class="select-control" placeholder="(optional)"></label>
-                    <label>Database type <input id="env-f-db" class="select-control" placeholder="postgres"></label>
-                    <label>Services (comma separated, optional) <input id="env-f-services" class="select-control" placeholder="web, chat-api"></label>
-                    <label>Health path <input id="env-f-health" class="select-control" placeholder="(uses the address), e.g. /health"></label>
-                    <label>Check every (seconds, blank = off) <input id="env-f-interval" class="select-control" type="number" min="15" placeholder="60"></label>
-                    <label>Dependencies (name=url, one per line) <textarea id="env-f-deps" class="select-control" rows="2" placeholder="chat-api=https://example.com/api/chat"></textarea></label>
-                    <label style="display:flex; gap:6px; align-items:center;"><input id="env-f-private" type="checkbox"> Allow localhost / private network target (admin only)</label>
-                </div>
-                <p class="panel-subtext">What each level needs: public checks need a URL; authenticated checks need a test account token (stored encrypted); internal diagnosis needs logs (push or provider), metrics (Prometheus) and a change feed (POST /changes). Private and localhost URLs are blocked unless you tick the admin checkbox; the ports in your URLs are then the only extra ports allowed.</p>
-            </details>
-        </form>
-
-        <div class="panel">
-            <div class="panel-header-flex" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
-                <div>
-                    <span class="panel-tag">ENVIRONMENT MANAGER</span>
-                    <p class="panel-subtext">Registered applications. A URL alone only allows edge checks; logs, metrics and a change feed let RCAI reason about internal failures.</p>
-                </div>
-                <div style="display:flex; gap:8px;"><select id="env-select" class="select-control"></select>
-                    <button id="btn-env-test" class="btn btn-secondary">TEST CONNECTIVITY</button></div>
-            </div>
-            <div id="env-banner" class="hidden" style="padding:8px 12px; font-size:12px; border-radius:4px; margin-top:6px;"></div>
-            <div class="table-container"><table class="inst-table"><tbody id="env-detail"><tr><td class="empty-state">No environment registered yet.</td></tr></tbody></table></div>
-            <details id="env-actions" style="margin-top:10px;" open><summary class="mono" style="cursor:pointer;">ACTIONS FOR SELECTED ENVIRONMENT</summary>
-                <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(380px,1fr)); gap:10px; margin-top:8px; font-size:12px;">
-                    <div><button id="btn-env-health" class="btn btn-secondary">RUN HEALTH CHECK</button>
-                        <button id="btn-env-rotate" class="btn btn-secondary">NEW INGEST TOKEN</button></div>
-                    <div style="display:flex; gap:6px;"><input id="env-a-path" class="select-control" placeholder="path, e.g. / or /api/chat">
-                        <button id="btn-env-diag" class="btn btn-secondary">HTTP DIAGNOSTICS</button></div>
-                    <div style="display:flex; gap:6px;"><input id="env-a-file" type="file" class="select-control" accept=".log,.txt,.json,.jsonl,.csv,.gz">
-                        <input id="env-a-service" class="select-control" placeholder="service (optional)">
-                        <button id="btn-env-upload" class="btn btn-secondary">UPLOAD LOGS</button></div>
-                    <div style="display:flex; gap:6px;"><input id="env-a-symptom" class="select-control" placeholder="symptom, e.g. homepage returns 500">
-                        <button id="btn-env-investigate" class="btn btn-amber">INVESTIGATE</button></div>
-                    <div style="display:flex; gap:6px;"><select id="env-a-secret-name" class="select-control">
-                            <option>loki_token</option><option>es_api_key</option><option>es_password</option><option>datadog_api_key</option>
-                            <option>datadog_app_key</option><option>prometheus_token</option><option>remediation_webhook_secret</option></select>
-                        <input id="env-a-secret" type="password" class="select-control" placeholder="value (stored encrypted)" autocomplete="off">
-                        <button id="btn-env-secret" class="btn btn-secondary">SAVE CREDENTIAL</button></div>
-                </div>
-                <pre id="env-a-out" class="mono hidden" style="white-space:pre-wrap; font-size:11px; max-height:300px; overflow:auto; background:var(--surface-2); padding:10px; margin-top:8px;"></pre>
-            </details>
-        </div>
-
-        <div class="grid-row-split" style="grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));">
-            <div class="panel">
-                <span class="panel-tag">APPLICATION HEALTH (LAST 15 MIN)</span>
-                <div id="env-health" class="mono" style="font-size:12px;"><div class="empty-state">Select an environment.</div></div>
-            </div>
-            <div class="panel">
-                <span class="panel-tag">INCIDENTS &amp; ROOT CAUSE REPORTS</span>
-                <div class="table-container"><table class="inst-table"><thead><tr><th>INCIDENT</th><th>SERVICE</th><th>PHASE</th><th></th></tr></thead>
-                <tbody id="env-incidents"><tr><td colspan="4" class="empty-state">No incidents.</td></tr></tbody></table></div>
-            </div>
-        </div>
-
-        <div class="panel" id="env-report-panel">
-            <span class="panel-tag">ROOT CAUSE REPORT</span>
-            <div id="env-report" style="font-size:12px;"><div class="empty-state">Open a report from the incident list. Facts, inferences, hypotheses and gaps are shown separately.</div></div>
-        </div>
-
-        <div class="panel">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                <span class="panel-tag">LOG EXPLORER</span>
-                <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                    <select id="log-f-service" class="select-control"><option value="">all services</option></select>
-                    <select id="log-f-sev" class="select-control"><option value="">any severity</option><option>WARN</option><option>ERROR</option></select>
-                    <input id="log-f-q" class="select-control" placeholder="search text">
-                    <input id="log-f-trace" class="select-control" placeholder="trace id">
-                    <button id="btn-log-search" class="btn btn-secondary">SEARCH</button>
-                </div>
-            </div>
-            <div class="table-container"><table class="inst-table"><thead><tr><th>TIME (UTC)</th><th>SEV</th><th>SERVICE</th><th>MESSAGE</th><th>TRACE</th></tr></thead>
-            <tbody id="log-rows"><tr><td colspan="5" class="empty-state">No logs.</td></tr></tbody></table></div>
-            <pre id="log-detail" class="mono hidden" style="white-space:pre-wrap; font-size:11px; max-height:300px; overflow:auto; background:var(--surface-2); padding:10px;"></pre>
-        </div>
-    </main>
-
+    <!-- About RCAI -->
     <main id="tab-about" class="tab-panel">
         <!-- 1. Hero Overview -->
         <div class="panel about-hero-panel">
@@ -546,7 +274,7 @@
                 <div class="about-pillar-card" style="background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:14px;">
                     <span class="pillar-num mono" style="font-size:12px; font-weight:700; color:var(--accent);">06</span>
                     <div class="pillar-title" style="font-size:13.5px; font-weight:700; color:var(--text-primary); margin:4px 0;">Scientific Benchmark Integrity</div>
-                    <div class="pillar-desc" style="font-size:12px; color:var(--text-secondary); line-height:1.5;">Evaluated on a versioned JSON scenario dataset (normal, compositional, adversarial, reliability, incomplete-input and safety partitions); see the Evaluation tab for recorded runs.</div>
+                    <div class="pillar-desc" style="font-size:12px; color:var(--text-secondary); line-height:1.5;">Evaluated on a versioned JSON scenario dataset (normal, compositional, adversarial, reliability, incomplete-input and safety partitions); see Practice lab, Test results, for recorded runs.</div>
                 </div>
             </div>
         </div>
@@ -951,38 +679,11 @@
         </div>
     </main>
 
-    <!-- Confirmation Modal for Bounded Remediation -->
-    <div id="remediation-modal" class="modal-overlay hidden">
-        <div class="modal-card">
-            <div class="modal-header">
-                <span class="panel-tag">POLICY AUTHORIZATION REQUIRED</span>
-                <span class="badge-mono">SAFETY ENGINE</span>
-            </div>
-            <div class="modal-body" id="modal-body-content">
-                <!-- Content set dynamically -->
-            </div>
-            <div class="modal-footer" style="display:flex; justify-content:flex-end; gap:10px; margin-top:10px;">
-                <button id="btn-modal-cancel" class="btn btn-secondary">CANCEL</button>
-                <button id="btn-modal-confirm" class="btn btn-amber">CONFIRM REMEDIATION</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Evidence Detail Modal -->
-    <div id="evidence-modal" class="modal-overlay hidden">
-        <div class="modal-card modal-card-large">
-            <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center;">
-                <span class="panel-tag" id="ev-modal-title">EVIDENCE RECORD</span>
-                <button id="btn-ev-modal-close" class="btn btn-secondary">CLOSE</button>
-            </div>
-            <div class="modal-body" id="ev-modal-body">
-                <!-- JSON Data -->
-            </div>
-        </div>
-    </div>
-
-    <script src="app.js?v=7"></script>
-    <script src="environments.js?v=5"></script>
-    <script src="simple.js?v=7"></script>
+    <script src="app.js?v=9"></script>
+    <script src="environments.js?v=6"></script>
+    <script src="simple.js?v=10"></script>
+    <script src="lab-words.js?v=1"></script>
+    <script src="lab.js?v=1"></script>
+    <script src="lab-data.js?v=1"></script>
 </body>
 </html>

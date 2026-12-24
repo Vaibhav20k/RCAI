@@ -13,7 +13,7 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements.txt
       - name: Frontend syntax check
-        run: node -e "new Function(require('fs').readFileSync('frontend/app.js','utf8'))"
+        run: for f in frontend/*.js; do node --check "$f"; done
       - name: Tests (unit, integration, contracts, eval framework)
         run: pytest tests -q -p no:cacheprovider
       - name: Evaluation smoke run (safety + reliability partitions)

@@ -1,4 +1,4 @@
-// Environments tab: every value shown comes from /api/v1/environments* responses (no client-side estimates).
+// Check your website: Problems and Logs tabs plus the developer tools. Every value shown comes from /api/v1/environments* responses (no client-side estimates).
 (() => {
     const $ = (id) => document.getElementById(id);
     const e = (t) => String(t ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
@@ -11,74 +11,69 @@
         return body.data;
     }
 
-    function banner(text, tone) {
-        const b = $("env-banner");
+    function banner(text, tone, id = "env-banner") {
+        const b = $(id);
         b.hidden = !text;
-        if (!text) return;
-        b.className = "";
-        b.style.border = `1px solid var(--${tone})`;
         b.style.color = `var(--${tone})`;
-        b.textContent = text;
+        b.textContent = text || "";
     }
 
-    async function loadEnvs() {
-        try {
-            const envs = await api("/api/v1/environments");
-            const sel = $("env-select");
-            sel.innerHTML = envs.map(x => `<option value="${e(x.environment_id)}">${e(x.config.name)} (${e(x.config.env_type)})</option>`).join("");
-            if (!envs.length) { $("env-detail").innerHTML = `<tr><td class="empty-state">No environment registered yet.</td></tr>`; return; }
-            envId = envId && envs.some(x => x.environment_id === envId) ? envId : envs[envs.length - 1].environment_id;
-            sel.value = envId;
-            await showEnv(envs.find(x => x.environment_id === envId));
-        } catch (err) {
-            banner(`Could not load environments: ${err.message}`, "critical");
-        }
-    }
-
+    // Called by simple.js whenever another website is selected or its data changed.
     async function showEnv(env) {
+        const changed = envId !== env.environment_id;
+        envId = env.environment_id;
+        if (changed) {  // nothing from the previous website may stay on screen, above all not its token
+            ["env-banner", "log-note"].forEach(id => banner("", "accent", id));
+            ["env-a-out", "log-detail"].forEach(id => { $(id).hidden = true; $(id).textContent = ""; });
+            ["env-report", "env-incidents", "log-rows", "env-health"].forEach(id => { $(id).innerHTML = ""; });
+            ["log-f-q", "log-f-sev", "log-f-service", "log-f-trace", "env-a-secret", "env-a-path", "env-a-service", "env-a-file"].forEach(id => { $(id).value = ""; });
+        }
         const c = env.config, st = env.status || {};
-        const row = (k, v) => `<tr><td>${e(k)}</td><td class="mono">${v}</td></tr>`;
-        const stat = (k) => st[k] ? `${st[k].ok ? "OK" : "FAILING"} ${e(st[k].status ?? st[k].error ?? st[k].mode ?? "")} (checked ${new Date(st[k].checked_at * 1000).toLocaleTimeString()})` : "not tested";
+        const row = (k, v) => `<tr><td>${e(k)}</td><td>${v}</td></tr>`;
+        const stat = (k) => st[k] ? `${st[k].ok ? "OK" : "Failing"} ${e(st[k].status ?? st[k].error ?? st[k].mode ?? "")} (${new Date(st[k].checked_at * 1000).toLocaleTimeString()})` : "Not tested";
         $("env-detail").innerHTML = [
-            row("application / type", `${e(c.app_name)} / ${e(c.env_type)}`), row("url", e(c.url || "none (edge checks unavailable)")),
-            row("technology / platform", `${e(c.technology || "-")} / ${e(c.platform || "-")}`),
-            row("log source", `${e(c.log_source.type)} ${e(c.log_source.url || "")}`), row("monitoring", `${e(c.monitoring.type)} ${e(c.monitoring.url || "")}`),
-            row("change feed", c.change_tracking && c.change_tracking.enabled ? "enabled" : "not configured"),
-            row("secrets configured", e((env.secrets_configured || []).join(", ") || "none")),
-            row("http status", stat("http")), row("log source status", stat("log_source")), row("monitoring status", stat("monitoring")),
+            row("Application / type", `${e(c.app_name)} / ${e(c.env_type)}`), row("Address", e(c.url || "None, so RCAI cannot open the site")),
+            row("Technology / platform", `${e(c.technology || "-")} / ${e(c.platform || "-")}`),
+            row("Logs from", `${e(c.log_source.type)} ${e(c.log_source.url || "")}`), row("Metrics from", `${e(c.monitoring.type)} ${e(c.monitoring.url || "")}`),
+            row("Release history", c.change_tracking && c.change_tracking.enabled ? "On" : "Not set up"),
+            row("Saved keys", e((env.secrets_configured || []).join(", ") || "None")),
+            row("Website test", stat("http")), row("Log tool test", stat("log_source")), row("Metrics tool test", stat("monitoring")),
         ].join("");
-        await Promise.all([loadHealth(), loadIncidents(), searchLogs()]);
+        const results = await Promise.allSettled([loadHealth(), loadIncidents(), searchLogs()]);
+        const failed = results.find(r => r.status === "rejected");
+        if (failed) banner(`Some details could not be loaded: ${failed.reason.message}`, "critical");
     }
 
     async function loadHealth() {
-        const h = await api(`/api/v1/environments/${envId}/health`);
-        const p = (h.probes || [])[0];
-        const rates = (h.log_error_rates_15m || []).map(s => `${e(s.service)}: ${s.errors}/${s.total} error logs (${s.error_ratio === null ? "n/a" : (s.error_ratio * 100).toFixed(1) + "%"})`).join("<br>") || "no logs in the last 15 min";
+        const id = envId, h = await api(`/api/v1/environments/${id}/health`);
+        if (id !== envId) return;
+        const rates = (h.log_error_rates_15m || []).map(s => `${e(s.service)}: ${s.errors} of ${s.total} were errors`).join("<br>") || "none received";
         const metrics = h.metrics ? Object.entries(h.metrics).map(([k, v]) => `${e(k)}: ${e(JSON.stringify(v))}`).join("<br>") : e(h.metrics_note);
-        $("env-health").innerHTML = `<div><strong>Last HTTP probe:</strong> ${p ? `${p.ok ? "OK" : "FAILING"} ${e(p.status || p.error_class || "")} ${p.total_ms ? e(p.total_ms) + " ms" : ""} at ${new Date(p.ts * 1000).toLocaleTimeString()}` : "none yet"}</div>
-            <div style="margin-top:6px;"><strong>Error logs:</strong><br>${rates}</div>
-            <div style="margin-top:6px;"><strong>Metrics:</strong><br>${metrics}</div>
-            <div style="margin-top:6px; color:var(--text-muted);">An HTTP 200 shows the edge answered; it does not prove the application is healthy.</div>`;
+        $("env-health").innerHTML = `<p>Logs in the last 15 minutes: ${rates}</p><p>Metrics: ${metrics}</p>`;
+        RCAI_site.probed(id, (h.probes || [])[0]);
     }
 
+    const PHASES = {RESOLVED: "Fixed", INSUFFICIENT_EVIDENCE: "Cause not found", ESCALATED: "Needs a person", REJECTED: "Fix rejected",
+                    ROLLED_BACK: "Fix did not work", FAILED: "Investigation failed", AWAITING_APPROVAL: "Waiting for approval"};
+
     async function loadIncidents() {
-        const incs = await api(`/api/v1/environments/${envId}/incidents`);
-        const tb = $("env-incidents");
-        if (!incs.length) { tb.innerHTML = `<tr><td colspan="4" class="empty-state">No incidents.</td></tr>`; return; }
-        tb.innerHTML = incs.map(x => {
+        const id = envId, incs = await api(`/api/v1/environments/${id}/incidents`);
+        if (id !== envId) return;
+        $("env-incidents").innerHTML = incs.map(x => {
             const inv = x.investigations[0];
-            return `<tr><td class="mono" title="${e(x.incident.symptom)}">${e(x.incident.incident_id)}</td><td>${e(x.incident.service)}</td>
-                <td>${inv ? e(inv.phase) : "no investigation"}</td>
-                <td>${inv ? `<button class="btn btn-secondary" data-report="${e(inv.investigation_id)}">REPORT</button>` : ""}</td></tr>`;
-        }).join("");
-        tb.querySelectorAll("[data-report]").forEach(b => b.addEventListener("click", () => showReport(b.dataset.report)));
+            return `<div class="s-problem"><div><p>${e(x.incident.symptom)}</p><p class="quiet">${inv ? e(PHASES[inv.phase] || "Investigating") : "Not investigated"}</p></div>
+                ${inv ? `<button type="button" class="s-btn" data-report="${e(inv.investigation_id)}">See report</button>` : ""}</div>`;
+        }).join("") || `<p class="quiet">No problems found so far.</p>`;
+        $("env-incidents").querySelectorAll("[data-report]").forEach(b => b.addEventListener("click", () =>
+            showReport(b.dataset.report).catch(err => { $("env-report").textContent = err.message; })));
     }
 
     async function showReport(invId) {
-        const r = await api(`/api/v1/investigations/${invId}/report`);
+        const id = envId, r = await api(`/api/v1/investigations/${invId}/report`);
+        if (id !== envId) return;
         const list = (items, f) => items && items.length ? `<ul>${items.map(f).join("")}</ul>` : `<div class="empty-state">none</div>`;
         const rem = r.recommended_remediation;
-        $("env-report").innerHTML = `
+        $("env-report").innerHTML = `${RCAI_site.resultHtml(r)}<details><summary>Full technical report</summary>
             <p><strong>Phase:</strong> ${e(r.phase)} ${r.escalation_reason ? "- " + e(r.escalation_reason) : ""}</p>
             <p><strong>Conclusion (${e(r.conclusion && r.conclusion.status)}):</strong> ${e(r.conclusion && r.conclusion.statement)}</p>
             <h4>Observed facts</h4>${list(r.observed_facts, f => `<li><code>${e(f.tool)}</code>: ${e(f.observation)} ${f.hashes_verified ? "(hashes verified)" : ""}</li>`)}
@@ -86,28 +81,30 @@
             <h4>Hypotheses</h4>${list(r.hypotheses, h => `<li>${e(h.category)} on ${e(h.service)}: score ${e(h.confidence)} [${e(h.status)}], ${h.supporting} supporting / ${h.contradicting} contradicting</li>`)}
             <h4>Assumptions, gaps and limitations</h4>${list([...r.assumptions_and_gaps.assumptions, ...r.assumptions_and_gaps.inferred_inputs, ...r.assumptions_and_gaps.missing_information, ...r.assumptions_and_gaps.unresolved_questions], x => `<li>${e(x)}</li>`)}
             <h4>Timeline</h4>${list(r.timeline, t => `<li>${new Date(t.ts * 1000).toLocaleTimeString()} ${e(t.phase)}: ${e(t.reason)}</li>`)}
-            <h4>Recommended remediation</h4>${rem ? `<table class="policy-table"><tbody>
+            <h4>Recommended remediation</h4>${rem ? `<table><tbody>
                 ${["problem", "suggested_fix", "catalogue_action", "expected_impact", "potential_side_effects", "risk", "rollback_strategy", "verification_criteria"].map(k => `<tr><td>${k.replace(/_/g, " ")}</td><td>${e(typeof rem[k] === "object" ? JSON.stringify(rem[k]) : rem[k])}</td></tr>`).join("")}
                 <tr><td>executable here</td><td>${rem.executable_here ? "yes, after approval" : "no (read-only environment: apply manually)"}</td></tr></tbody></table>` : `<div class="empty-state">no remediation recommended (root cause not established)</div>`}
-            <p><strong>Verification:</strong> ${r.verification ? e(r.verification.verification_summary) : "not executed"}</p>`;
-        $("env-report-panel").scrollIntoView({behavior: "smooth"});
+            <p><strong>Verification:</strong> ${r.verification ? e(r.verification.verification_summary) : "not executed"}</p></details>`;
+        $("env-report").scrollIntoView({block: "nearest"});
     }
 
     async function searchLogs() {
-        const qs = new URLSearchParams({limit: "100"});
-        [["service", "log-f-service"], ["severity", "log-f-sev"], ["q", "log-f-q"], ["trace_id", "log-f-trace"]].forEach(([k, id]) => { if ($(id).value) qs.set(k, $(id).value); });
-        const r = await fetch(`${API_BASE}/api/v1/environments/${envId}/logs?${qs}`, {headers: authHeaders()});
+        const id = envId, qs = new URLSearchParams({limit: "100"});
+        [["service", "log-f-service"], ["severity", "log-f-sev"], ["q", "log-f-q"], ["trace_id", "log-f-trace"]].forEach(([k, el]) => { if ($(el).value.trim()) qs.set(k, $(el).value.trim()); });
+        const r = await fetch(`${API_BASE}/api/v1/environments/${id}/logs?${qs}`, {headers: authHeaders()});
         const body = await r.json();
-        const rows = body.data || [];
-        const svcSel = $("log-f-service"), cur = svcSel.value;
-        svcSel.innerHTML = `<option value="">all services</option>` + ((body.meta && body.meta.services) || []).map(s => `<option ${s === cur ? "selected" : ""}>${e(s)}</option>`).join("");
-        $("log-rows").innerHTML = rows.length ? rows.map((l, i) => `<tr class="clickable" data-i="${i}"><td class="mono">${new Date(l.ts * 1000).toISOString().replace("T", " ").slice(0, 19)}</td>
-            <td style="color:var(${l.severity === "ERROR" || l.severity === "CRITICAL" ? "--critical" : (l.severity === "WARN" ? "--warning" : "--text-secondary")})">${e(l.severity)}</td>
-            <td>${e(l.service)}</td><td>${e(l.message.slice(0, 160))}${l.stack_trace ? " [stack]" : ""}</td><td class="mono">${e((l.trace_id || "").slice(0, 12))}</td></tr>`).join("")
-            : `<tr><td colspan="5" class="empty-state">No logs match.</td></tr>`;
-        $("log-rows").querySelectorAll("tr[data-i]").forEach(tr => tr.addEventListener("click", () => {
-            $("log-detail").classList.remove("hidden");
-            $("log-detail").textContent = JSON.stringify(rows[+tr.dataset.i], null, 2);
+        if (!r.ok) throw new Error((body.error && body.error.message) || `HTTP ${r.status}`);
+        if (id !== envId) return;
+        const rows = body.data || [], svcSel = $("log-f-service"), cur = svcSel.value;
+        svcSel.innerHTML = `<option value="">All</option>` + ((body.meta && body.meta.services) || []).map(s => `<option ${s === cur ? "selected" : ""}>${e(s)}</option>`).join("");
+        $("log-detail").hidden = true;
+        $("log-rows").innerHTML = rows.map((l, i) => `<tr><td>${new Date(l.ts * 1000).toISOString().replace("T", " ").slice(0, 19)}</td>
+            <td style="color:var(${["ERROR", "CRITICAL", "FATAL"].includes(l.severity) ? "--critical" : (l.severity.startsWith("WARN") ? "--warning" : "--text-secondary")})">${e(l.severity)}</td>
+            <td>${e(l.service)}</td><td><button type="button" class="s-link" data-i="${i}">${e(l.message.slice(0, 160))}</button></td></tr>`).join("")
+            || `<tr><td colspan="4">No logs found.</td></tr>`;
+        $("log-rows").querySelectorAll("[data-i]").forEach(b => b.addEventListener("click", () => {
+            $("log-detail").hidden = false;
+            $("log-detail").textContent = JSON.stringify(rows[+b.dataset.i], null, 2);
         }));
     }
 
@@ -117,14 +114,14 @@
         btn.disabled = true;
         say("Checking…");
         try {
-            const {token, hasUrl} = await registerEnv();
+            const {id, token, hasUrl} = await registerEnv();
             if (hasUrl) {
-                const v = RCAI_site.verdict(await post("/health-check/run"));
+                const v = RCAI_site.verdict(await api(`/api/v1/environments/${id}/health-check/run`, {method: "POST", body: "{}"}));
                 say(`${v.title}. ${v.text}`, v.tone === "good" ? "verified" : "critical");
                 $("env-f-url").value = "";
             } else say("Saved. Send its logs to start finding problems.", "verified");
-            await loadEnvs();
-            banner(token ? `Saved. Ingest token, only needed for sending logs (shown once): ${token}` : "", "accent");
+            await RCAI_site.reload(id);
+            if (token) say(`${out.textContent} Token for sending logs, shown only once: ${token}`, "accent");
         } catch (err) { say(err.message, "critical"); } finally { btn.disabled = false; }
     }
 
@@ -143,7 +140,7 @@
             if (!body.name) {
                 const at = (c) => (c.url || "").replace(/\/$/, "") + (c.health_path || "/health");
                 const envs = await api("/api/v1/environments"), known = body.health_path && envs.find(x => at(x.config) === u.origin + path);
-                if (known) { envId = known.environment_id; return {token: null, hasUrl: true}; }  // same address: check it again, no duplicate
+                if (known) return {id: known.environment_id, token: null, hasUrl: true};  // same address: check it again, no duplicate
                 body.name = (u.host + (path === "/" ? "" : path)).replace(/[^A-Za-z0-9_.-]+/g, "-").replace(/-+$/, "").slice(0, 56);
                 if (envs.some(x => x.config.name === body.name)) body.name += `-${Date.now() % 100000}`;
             }
@@ -164,34 +161,36 @@
             body.network = {allow_private_targets: true, allowed_ports: [...new Set([80, 443, 8080, 8443, ...ports])]};
         }
         const d = await api("/api/v1/environments", {method: "POST", body: JSON.stringify(body)});
-        envId = d.environment.environment_id;
-        return {token: d.ingest_token, hasUrl: !!body.url};
+        return {id: d.environment.environment_id, token: d.ingest_token, hasUrl: !!body.url};
     }
 
     function show(obj) {
-        const out = $("env-a-out");
-        out.classList.remove("hidden");
-        out.textContent = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2);
+        $("env-a-out").hidden = false;
+        $("env-a-out").textContent = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2);
+        $("env-a-out").scrollIntoView({block: "nearest"});
     }
 
-    // Wraps an action button: needs a selected environment, shows errors in the banner instead of failing silently.
-    const action = (fn) => async () => {
-        if (!envId) { banner("Check a website first, or select one.", "warning"); return; }
-        try { await fn(); } catch (err) { banner(err.message, "critical"); }
+    // Wraps a button: blocks double clicks and shows errors next to the tool instead of failing silently.
+    const action = (id, fn) => async () => {
+        const note = id === "btn-env-upload" ? "log-note" : "env-banner";
+        $(id).disabled = true;
+        banner("Working…", "text-secondary", note);
+        try { await fn(); } catch (err) { banner(err.message, "critical", note); } finally { $(id).disabled = false; }
     };
 
     const post = (path, body) => api(`/api/v1/environments/${envId}${path}`, {method: "POST", body: JSON.stringify(body || {})});
 
     const actions = {
-        "btn-env-health": async () => {
-            const r = await post("/health-check/run");
-            banner(`Health check: ${r.ok ? "OK" : "FAILING"} ${r.status || r.error_class || ""} ${r.total_ms ? r.total_ms + " ms" : ""}`, r.ok ? "verified" : "critical");
-            show(r); await loadEnvs();
+        "btn-env-test": async () => {
+            const r = await post("/test");
+            await RCAI_site.reload(envId);
+            banner(Object.entries(r).map(([k, x]) => `${k}: ${x.ok ? "OK" : "failing"}`).join(", ") || "Nothing to test yet.", "accent");
         },
         "btn-env-diag": async () => {
             const path = $("env-a-path").value.trim();
             const r = await post("/diagnostics/http", path ? {path: path.startsWith("/") ? path : "/" + path} : {});
-            show(r); await loadHealth();
+            show(r);
+            banner(`Page tested: ${r.ok ? "it works" : "it does not work"}.`, r.ok ? "verified" : "critical");
         },
         "btn-env-upload": async () => {
             const f = $("env-a-file").files[0];
@@ -200,46 +199,30 @@
             if ($("env-a-service").value.trim()) qs.set("service", $("env-a-service").value.trim());
             const r = await api(`/api/v1/environments/${envId}/logs/upload?${qs}`,
                 {method: "POST", body: f, headers: {"Content-Type": "application/octet-stream"}});
-            banner(`Uploaded ${f.name}: ${r.parsed} parsed, ${r.rejected_count} rejected, ${(r.incidents_opened || []).length} incident(s) opened`, "verified");
-            show(r); await loadEnvs();
-        },
-        "btn-env-investigate": async () => {
-            const symptom = $("env-a-symptom").value.trim();
-            if (!symptom) throw new Error("Describe the symptom first.");
-            const r = await post("/investigations", {symptom});
-            banner("Investigation started. It appears under Incidents; open REPORT when it finishes.", "accent");
-            show(r);
-            setTimeout(loadIncidents, 1500); setTimeout(loadIncidents, 6000);
+            await RCAI_site.reload(envId);
+            const n = (r.incidents_opened || []).length;
+            banner(`${f.name}: ${r.parsed} lines added, ${r.rejected_count} could not be read. ${n ? `${n} problem${n > 1 ? "s" : ""} found, see the Problems tab.` : "No new problem found."}`, "verified", "log-note");
         },
         "btn-env-secret": async () => {
             const value = $("env-a-secret").value;
-            if (!value) throw new Error("Enter the credential value first.");
+            if (!value) throw new Error("Type the key first.");
             await post("/secrets", {name: $("env-a-secret-name").value, value});
             $("env-a-secret").value = "";
-            banner(`Credential ${$("env-a-secret-name").value} stored encrypted.`, "verified");
-            await loadEnvs();
+            await RCAI_site.reload(envId);
+            banner("Key saved.", "verified");
         },
         "btn-env-rotate": async () => {
             const r = await post("/ingest-token/rotate");
-            banner("New ingest token created; the old one no longer works. It is shown once below.", "warning");
-            show(`Ingest token (store it now): ${r.ingest_token}\n\nSend logs:\ncurl -X POST ${location.origin}/api/v1/ingest/logs \\\n  -H "X-RCAI-Ingest-Token: ${r.ingest_token}" -H "Content-Type: application/json" \\\n  -d '{"logs":[{"level":"error","message":"something failed"}]}'`);
+            banner("New token created. The old one no longer works. This one is shown only once:", "warning");
+            show(`Token (save it now): ${r.ingest_token}\n\nSend logs:\ncurl -X POST ${location.origin}/api/v1/ingest/logs \\\n  -H "X-RCAI-Ingest-Token: ${r.ingest_token}" -H "Content-Type: application/json" \\\n  -d '{"logs":[{"level":"error","message":"something failed"}]}'`);
         },
     };
 
+    window.RCAI_env = {show: showEnv, loadIncidents};  // used by simple.js
+
     document.addEventListener("DOMContentLoaded", () => {
-        document.querySelector('[data-tab="tab-environments"]')?.addEventListener("click", loadEnvs);
-        loadEnvs();  // this tab is open when the console loads
-        $("env-select")?.addEventListener("change", async (ev) => { envId = ev.target.value; await loadEnvs(); });
-        $("env-form")?.addEventListener("submit", (ev) => { ev.preventDefault(); createEnv(); });
-        $("btn-log-search")?.addEventListener("click", searchLogs);
-        Object.entries(actions).forEach(([id, fn]) => $(id)?.addEventListener("click", action(fn)));
-        $("btn-env-test")?.addEventListener("click", async () => {
-            if (!envId) return;
-            try {
-                const r = await api(`/api/v1/environments/${envId}/test`, {method: "POST"});
-                banner(`Connectivity: ${Object.entries(r).map(([k, x]) => `${k}=${x.ok ? "OK" : "FAILING"}`).join(", ")}`, "accent");
-                await loadEnvs();
-            } catch (err) { banner(`Test failed: ${err.message}`, "critical"); }
-        });
+        $("env-form").addEventListener("submit", (ev) => { ev.preventDefault(); createEnv(); });
+        $("log-form").addEventListener("submit", (ev) => { ev.preventDefault(); searchLogs().catch(err => banner(err.message, "critical", "log-note")); });
+        Object.entries(actions).forEach(([id, fn]) => $(id).addEventListener("click", action(id, fn)));
     });
 })();

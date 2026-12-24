@@ -1,21 +1,18 @@
-/* Simple view: one address box, one answer. body.simple hides the technical screens; nothing is removed. */
-body.simple .inst-nav, body.simple .tab-panel, body.simple .brand-meta { display: none; }
-body:not(.simple) #simple-home { display: none; }
-
-#simple-home { width: 100%; max-width: 680px; margin: 0 auto; padding: 56px 20px 80px; font-size: 16px; line-height: 1.55; }
-#simple-home h2 { font-size: clamp(26px, 5vw, 34px); line-height: 1.2; font-weight: 600; }
-#simple-home .lead { color: var(--text-secondary); margin: 8px 0 24px; }
+/* Check your website: one address box, then tabs and steps. The technical tools stay folded at the bottom. */
+:is(#simple-home, #lab-page) { width: 100%; max-width: 760px; margin: 0 auto; padding: 56px 20px 80px; font-size: 16px; line-height: 1.55; }
+:is(#simple-home, #lab-page) h2 { font-size: clamp(26px, 5vw, 34px); line-height: 1.2; font-weight: 600; }
+:is(#simple-home, #lab-page) .lead { color: var(--text-secondary); margin: 8px 0 24px; }
 .s-row { display: flex; gap: 10px; flex-wrap: wrap; }
-#simple-home input { flex: 1 1 240px; min-width: 0; min-height: 48px; padding: 0 14px; font: inherit; color: var(--text-primary);
+:is(#simple-home, #lab-page) input { flex: 1 1 240px; min-width: 0; min-height: 48px; padding: 0 14px; font: inherit; color: var(--text-primary);
     background: var(--surface-1); border: 1px solid var(--border-hover); border-radius: var(--radius-md); }
-#simple-home input::placeholder { color: var(--text-secondary); }
+:is(#simple-home, #lab-page) input::placeholder { color: var(--text-secondary); }
 .s-btn { min-height: 48px; padding: 0 20px; font: 600 16px var(--font-ui); border-radius: var(--radius-md); cursor: pointer;
     color: var(--text-primary); background: transparent; border: 1px solid var(--border-hover); }
 .s-btn.main { background: var(--accent); border-color: var(--accent); color: #000; }
 .s-btn:hover:not(:disabled) { border-color: var(--accent); }
 .s-btn.main:hover:not(:disabled) { background: var(--accent-hover); }
 .s-btn:disabled { opacity: .6; cursor: wait; }
-.s-btn:focus-visible, #simple-home input:focus-visible, #simple-home summary:focus-visible, .s-site:focus-visible, #mode-toggle:focus-visible
+.s-btn:focus-visible, :is(#simple-home, #lab-page) input:focus-visible, :is(#simple-home, #lab-page) summary:focus-visible
     { outline: 2px solid var(--accent); outline-offset: 2px; }
 #s-message { margin-top: 14px; min-height: 24px; color: var(--text-secondary); }
 #s-message.bad { color: var(--critical); }
@@ -28,21 +25,79 @@ body:not(.simple) #simple-home { display: none; }
 .s-card h4 { font-size: 16px; margin: 20px 0 4px; }
 .s-card .s-row { margin-top: 20px; }
 .s-card .quiet { color: var(--text-secondary); font-size: 14px; }
-#simple-home summary { cursor: pointer; padding: 10px 0; color: var(--text-secondary); font-size: 14px; }
-#simple-home details { margin-top: 12px; }
-#simple-home details ul { padding-left: 20px; font-size: 14px; overflow-wrap: anywhere; }
-#simple-home .tips { list-style: none; padding: 0; }
+:is(#simple-home, #lab-page) summary { cursor: pointer; padding: 10px 0; color: var(--text-secondary); font-size: 14px; }
+:is(#simple-home, #lab-page) details { margin-top: 12px; }
+:is(#simple-home, #lab-page) details ul { padding-left: 20px; font-size: 14px; overflow-wrap: anywhere; }
+:is(#simple-home, #lab-page) .tips { list-style: none; padding: 0; }
 .tips li { border-top: 1px solid var(--border); }
-#simple-home .tips details { margin: 0; }
-#simple-home .tips summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; color: var(--text-primary); }
+:is(#simple-home, #lab-page) .tips details { margin: 0; }
+:is(#simple-home, #lab-page) .tips summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; color: var(--text-primary); }
 .tips summary b { flex: none; padding: 4px 12px; color: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-md); }
 .tips details[open] summary b { color: #000; background: var(--accent); }
 .tips p { margin: 0 0 10px; }
 .tips pre { margin: 0 0 10px; padding: 12px; overflow-x: auto; font: 13px/1.5 var(--font-mono); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); }
-.s-site { display: flex; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; align-items: center; padding: 8px 0; cursor: pointer;
-    font: inherit; text-align: left; color: var(--text-primary); background: none; border: 0; border-top: 1px solid var(--border); }
-.s-site span:first-child { overflow-wrap: anywhere; }
-.s-site span:last-child { color: var(--text-secondary); font-size: 14px; white-space: nowrap; }
-#mode-toggle { min-height: 40px; padding: 0 14px; margin-left: auto; font: 500 14px var(--font-ui); cursor: pointer; color: var(--text-secondary);
-    background: none; border: 1px solid var(--border); border-radius: var(--radius-md); }
-#mode-toggle:hover { color: var(--text-primary); border-color: var(--border-hover); }
+
+:is(#simple-home, #lab-page) [hidden] { display: none; }
+:is(#simple-home, #lab-page) select, :is(#simple-home, #lab-page) textarea { min-height: 44px; padding: 8px 12px; font: inherit; color: var(--text-primary);
+    background: var(--surface-1); border: 1px solid var(--border-hover); border-radius: var(--radius-md); }
+:is(#simple-home, #lab-page) :is(select, textarea, button, pre):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:is(#simple-home, #lab-page) label { color: var(--text-secondary); font-size: 14px; }
+#s-pick-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+#s-pick { flex: 1 1 220px; min-width: 0; font-size: 16px; }
+:is(#s-tabs, #lab-tabs) { display: flex; gap: 4px; margin: 20px 0; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+:is(#s-tabs button, #lab-tabs a) { min-height: 44px; padding: 0 14px; font: 500 15px var(--font-ui); color: var(--text-secondary); background: none; border: 0;
+    border-bottom: 2px solid transparent; cursor: pointer; }
+:is(#s-tabs button, #lab-tabs a):focus-visible { outline-offset: -2px; }
+:is(#s-tabs [aria-selected="true"], #lab-tabs [aria-current]) { color: var(--text-primary); border-color: var(--accent); }
+.s-steps { display: flex; gap: 20px; flex-wrap: wrap; list-style: none; counter-reset: s; margin: 0 0 16px; padding: 0; font-size: 14px; color: var(--text-secondary); }
+.s-steps li { counter-increment: s; }
+.s-steps li::before { content: counter(s); display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 8px; border: 1px solid var(--border-hover); border-radius: 50%; }
+.s-steps .done::before { content: "\2713"; color: var(--verified); border-color: var(--verified); }
+.s-steps [aria-current] { color: var(--text-primary); font-weight: 600; }
+.s-steps [aria-current]::before { color: #000; background: var(--accent); border-color: var(--accent); }
+.s-ask { margin-top: 20px; }
+:is(#simple-home, #lab-page) .s-ask input { width: 100%; margin-top: 6px; }
+.s-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 20px 0 0; }
+.s-facts div { padding: 12px 14px; background: var(--surface-2); border-radius: var(--radius-md); }
+.s-facts dt { color: var(--text-secondary); font-size: 13px; }
+.s-facts dd { margin: 2px 0 0; font-size: 18px; }
+.s-problem { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.s-problem .s-btn { flex: none; }
+.s-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin: 14px 0; align-items: end; }
+:is(#simple-home, #lab-page) .s-fields :is(input, select, textarea) { display: block; width: 100%; margin-top: 4px; font-size: 15px; }
+:is(#simple-home, #lab-page) input[type="file"] { padding: 10px; font-size: 14px; }
+.s-check { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+:is(#simple-home, #lab-page) .s-check input { flex: none; min-height: 0; width: 20px; height: 20px; accent-color: var(--accent); }
+.s-scroll { overflow-x: auto; margin: 12px 0; }
+:is(#simple-home, #lab-page) table { width: 100%; border-collapse: collapse; font-size: 14px; }
+:is(#simple-home, #lab-page) :is(th, td) { padding: 10px 12px 10px 0; text-align: left; vertical-align: top; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+:is(#simple-home, #lab-page) th { color: var(--text-secondary); font-weight: 500; }
+.s-link { font: inherit; text-align: left; color: var(--text-primary); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+:is(#simple-home, #lab-page) pre { max-height: 320px; overflow: auto; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(--font-mono);
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.s-btn.danger { color: var(--critical); border-color: var(--critical); }
+:is(#simple-home, #lab-page) #s-advanced { margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--border); }
+#s-advanced > summary { font-size: 16px; }
+#s-advanced > summary strong { color: var(--text-primary); font-weight: 600; }
+#s-advanced details { border-top: 1px solid var(--border); margin: 0; padding-bottom: 8px; }
+#s-advanced details summary { min-height: 44px; font-size: 15px; color: var(--text-primary); }
+#env-banner, #log-note, #env-check-result { margin: 10px 0; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+    :is(#simple-home, #lab-page) { padding: 24px 0 48px; }
+    .s-card { padding: 16px; }
+    :is(#s-tabs, #lab-tabs) { gap: 0; justify-content: space-between; }
+    :is(#s-tabs button, #lab-tabs a) { padding: 0 6px; }
+    .s-problem { flex-direction: column; align-items: flex-start; }
+}
+#lab-tabs a { display: inline-flex; align-items: center; text-decoration: none; white-space: nowrap; }
+.nav-item { min-height: 48px; display: inline-flex; align-items: center; font: 500 15px var(--font-ui); letter-spacing: 0; text-decoration: none; }
+.nav-item:focus-visible, .theme-switch-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.theme-switch-btn { min-height: 44px; font: 500 14px var(--font-ui); }
+@media (max-width: 720px) {
+    .inst-nav { padding: 0 8px; justify-content: space-between; }
+    .nav-item { padding: 0 6px; font-size: 14px; white-space: nowrap; }
+    .inst-header { flex-direction: row; align-items: center; flex-wrap: nowrap; padding: 10px 12px; }
+    .brand-meta p { display: none; }
+    .brand-meta h1 { font-size: 14px; }
+    .theme-switch-btn { flex: none; }
+}

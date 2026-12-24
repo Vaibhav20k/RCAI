@@ -76,10 +76,10 @@ def test_metrics_endpoint(client):
     assert "rcai_tool_executions_total" in client.get("/metrics").text
 
 
-def test_console_opens_in_simple_view_and_is_never_served_stale():
+def test_console_opens_on_the_website_page_and_is_never_served_stale():
     r = TestClient(app).get("/")
     assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
-    assert 'id="simple-home"' in r.text and '<body class="simple">' in r.text
+    assert 'id="simple-home"' in r.text and 'class="tab-panel active">' in r.text.split('id="simple-home"')[0][-120:]
     assert TestClient(app).get("/simple.js").status_code == 200
 
 
@@ -92,6 +92,21 @@ def test_practice_history_survives_a_restart_and_old_faults_are_not_active():
     incidents_db.clear()
     with TestClient(app) as restarted:
         assert {old, new} <= {i["incident_id"] for i in restarted.get("/api/incidents").json()}
+
+
+def test_every_script_is_served_and_only_uses_elements_that_exist():
+    import re
+    from pathlib import Path
+    client, front = TestClient(app), Path(__file__).parents[2] / "frontend"
+    page = client.get("/").text
+    scripts = re.findall(r'<script src="([\w-]+\.js)', page)
+    assert {"app.js", "lab.js", "lab-data.js", "lab-words.js"} <= set(scripts)
+    code = {s: client.get(f"/{s}").text for s in scripts}
+    made = set(re.findall(r'id="([\w-]+)"', page + "".join(code.values())))
+    for name in ("app.js", "lab.js", "lab-data.js"):
+        used = set(re.findall(r'(?:\$|getElementById|put)\("([\w-]+)"', code[name]))
+        assert used <= made, (name, used - made)
+    assert all(s["scenario_id"] in code["lab-words.js"] for s in client.get("/api/scenarios").json())  # every fault has a plain title
 
 
 def test_render_config_lets_the_hosted_console_call_the_api():
