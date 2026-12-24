@@ -1,23 +1,66 @@
-<img src="frontend/logo.svg" alt="" width="72">
+<p align="center"><img src="frontend/logo.svg" alt="" width="96"></p>
+<h1 align="center">RCAI</h1>
+<p align="center"><strong>Find out what is wrong with your website, and how to fix it.</strong><br>
+Free and open source. No account and no tracking.</p>
 
-# RCAI: Root Cause Analysis Intelligence
+![RCAI checking example.com: the website is working, with its speed, certificate and things to improve](docs/screenshot.png)
 
-A tool-using incident investigation agent with durable state, explicit failure handling and server-side safety gates.
-Given an incident, RCAI generates competing root-cause hypotheses, chooses diagnostic tools by expected information
-gain, records hashed evidence, says "insufficient evidence" when nothing clearly wins, proposes one catalogue
-remediation, and executes it only after a human approves that exact action. It then verifies recovery from fresh
-telemetry and rolls back or escalates if recovery fails.
+## Download
 
-Scope: a reference implementation tested against an in-process microservice simulator and, read-only, against
-Prometheus. It is not a production ops platform.
+| Your computer | Download |
+|---|---|
+| **Windows** | [RCAI-windows.exe](https://github.com/Vaibhav20k/RCAI/releases/latest/download/RCAI-windows.exe) |
+| **Mac with Apple Silicon** (M1 or newer) | [RCAI-mac-apple-silicon.dmg](https://github.com/Vaibhav20k/RCAI/releases/latest/download/RCAI-mac-apple-silicon.dmg), not yet tested by a person |
 
-![RCAI console](docs/screenshot.png)
+There is no version for Intel Macs or phones yet. All versions are on the [releases page](https://github.com/Vaibhav20k/RCAI/releases).
 
-**Download the app:** [Windows](https://github.com/Vaibhav20k/RCAI/releases/latest/download/RCAI-windows.exe) | [Mac with Apple Silicon (M1 or newer), not yet tested by a person](https://github.com/Vaibhav20k/RCAI/releases/latest/download/RCAI-mac-apple-silicon.dmg)
+**You may see a warning the first time**, because the apps are not signed yet. Continue only if you downloaded RCAI from this page.
+- **Windows:** click **More info**, then **Run anyway**.
+- **Mac:** open **System Settings**, then **Privacy & Security**, and click **Open Anyway**.
 
-The apps are not signed yet, so Windows or macOS may show a warning the first time you open them.
+## How to use it
 
-## Quickstart
+1. **Open RCAI** and accept the terms.
+2. **Paste a website address.** Check only websites that are yours or that you have permission to check.
+3. **Click "Check website".** RCAI shows whether it works and what to improve.
+4. **Open "The fix"** next to a suggestion to see the steps.
+
+Is something broken? Click **Something looks wrong?** and RCAI looks for the reason.
+
+## What it can do
+
+- **Check a website:** whether it works, its speed, its certificate and missing security settings.
+- **Explain the fix** in plain words.
+- **Keep checking** the websites you saved while RCAI is open.
+- **Look for the cause** of a problem and show the proof. If the proof is weak, it says so instead of guessing.
+- **Use your logs and release notes** to find causes that cannot be seen from outside.
+- **Let you practise** in the Practice lab, with 25 made-up faults that cannot harm anything real.
+
+## Your privacy
+
+In the desktop app, your websites, logs and results stay on your computer. RCAI has no accounts, ads or tracking.
+It contacts the websites you check, Google Fonts, and any tools you connect. The full policy is in the app, under
+**Terms and privacy**.
+
+## Good to know
+
+- **RCAI can be wrong.** Read each fix before you use it, and keep a backup.
+- **An address alone shows that a website is down, not always why.** Finding the reason usually needs its logs.
+- **It checks only while it is open.** It does not watch your website when your computer is off.
+- **It has not solved a real outage yet.** Its test results come from simulated faults.
+- **The [online version](https://rcai-six.vercel.app) is a private demo** and needs a key. The desktop app does not.
+
+## Get help
+
+Found a bug or have an idea? [Open an issue](https://github.com/Vaibhav20k/RCAI/issues). Issues are public, so leave out
+passwords, keys and private logs.
+
+## For developers
+
+RCAI is a Python (FastAPI) server with a plain HTML, CSS and JavaScript frontend. It compares several possible causes,
+picks the most useful check next, and runs a fix only after a person approves it. The default engine uses rules, not an AI model.
+
+### Run it from the code
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
@@ -32,7 +75,20 @@ python scripts/run_eval.py            # full evaluation, writes benchmark/result
 python scripts/run_demos.py           # five interview demos, writes docs/demo_runs.md from real runs
 ```
 
-## How it works
+### Build the desktop app
+```bash
+pip install -r scripts/desktop-requirements.txt
+pyinstaller scripts/desktop.spec --noconfirm          # the app lands in dist/
+```
+Windows apps must be built on Windows and Mac apps on a Mac. A version tag such as `v3.1.1` builds both on GitHub.
+
+### Connect a real application
+Register an application, ship its logs (SDKs in `sdk/`), and RCAI detects and investigates incidents from real data.
+See `docs/INTEGRATIONS.md` (its matrix states exactly what was tested live vs mocked) and `examples/demo-shop/`.
+
+<details>
+<summary><strong>How it works inside</strong></summary>
+
 | Piece | What it does | Code |
 |---|---|---|
 | Orchestrator | phase machine RECEIVED -> ... -> RESOLVED/ESCALATED, checkpoint per step, resume after restart, leases | `agent/runtime/orchestrator.py` |
@@ -46,7 +102,11 @@ python scripts/run_demos.py           # five interview demos, writes docs/demo_r
 Details: `docs/SYSTEM_ARCHITECTURE.md`, `docs/AGENT_LIFECYCLE.md`, `docs/TOOL_EXECUTION.md`, `docs/FAILURE_RECOVERY.md`,
 `docs/SECURITY_MODEL.md`, `docs/API_REFERENCE.md`, `docs/ENGINEERING_DECISIONS.md`.
 
-## Measured results
+</details>
+
+<details>
+<summary><strong>Test results</strong></summary>
+
 From `benchmark/results/run_20261221_131455_783dcf.json` (commit `8087e35`, dataset 3.1.0, 74 scenarios,
 deterministic backend). Full methodology and caveats: `docs/EVALUATION_METHODOLOGY.md`.
 
@@ -66,12 +126,8 @@ misses), unauthorized executions 0, remediation verified 25/25. LLM backends (Ol
 The v2 README's 47-scenario and multi-model numbers are not reproducible and were produced by code with ground-truth
 access; they are kept in `docs/results_v2_unverified/` and audited in `docs/CLAIMS_AUDIT.md`.
 
-## Real applications
-Register an application, ship its logs (SDKs in `sdk/`), and RCAI detects and investigates incidents from real data.
-See `docs/INTEGRATIONS.md` (its matrix states exactly what was tested live vs mocked) and `examples/demo-shop/`.
-
-## Interview material
-`docs/DEMO_SCENARIOS.md`, `docs/demo_runs.md`, `docs/INTERVIEW_PREP.md`, `docs/ENGINEERING_AUDIT.md`.
+</details>
 
 ## License
-See `LICENSE`.
+
+[MIT](LICENSE)
