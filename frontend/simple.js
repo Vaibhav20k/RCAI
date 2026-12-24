@@ -8,8 +8,8 @@
     async function api(path, body, method) {
         let r;
         try {
-            r = await fetch(`${API_BASE}/api/v1${path}`, {headers: authHeaders(), method: method || (body ? "POST" : "GET"), ...(body ? {body: JSON.stringify(body)} : {})});
-        } catch { throw new Error("RCAI is not running. Start it again, then reload this page."); }
+            r = await rcaiFetch(`${API_BASE}/api/v1${path}`, {headers: authHeaders(), method: method || (body ? "POST" : "GET"), ...(body ? {body: JSON.stringify(body)} : {})});
+        } catch { throw new Error(API_BASE ? "The RCAI server did not answer. Wait a minute, then reload this page." : "RCAI is not running. Start it again, then reload this page."); }
         const j = await r.json().catch(() => ({}));
         if (r.ok) return j.data;
         if (r.status === 401) throw new Error("This RCAI is locked with an API key.");
@@ -308,6 +308,7 @@
         on("s-remove-no", "click", () => { $("s-remove-ask").hidden = true; $("s-remove").hidden = false; $("s-remove").focus(); });
         on("s-remove-yes", "click", () => run("Removing…", remove));
         document.querySelector('[data-tab="tab-environments"]').addEventListener("click", () => { if (!busy) load().catch(err => message(err.message, true)); });
-        load().catch(err => message(err.message, true));
+        const wait = "Waiting for the RCAI server. It can take a minute to wake up.", waking = setTimeout(() => message(wait), 3000);
+        load().then(() => { if ($("s-message").textContent === wait) message(""); }, err => message(err.message, true)).finally(() => clearTimeout(waking));
     });
 })();

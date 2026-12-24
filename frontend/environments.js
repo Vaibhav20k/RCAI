@@ -5,7 +5,7 @@
     let envId = null;
 
     async function api(path, opts = {}) {
-        const r = await fetch(`${API_BASE}${path}`, {...opts, headers: {...authHeaders(), ...(opts.headers || {})}});
+        const r = await rcaiFetch(`${API_BASE}${path}`, {...opts, headers: {...authHeaders(), ...(opts.headers || {})}});
         const body = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error((body.error && JSON.stringify(body.error.message)) || `HTTP ${r.status}`);
         return body.data;
@@ -91,7 +91,7 @@
     async function searchLogs() {
         const id = envId, qs = new URLSearchParams({limit: "100"});
         [["service", "log-f-service"], ["severity", "log-f-sev"], ["q", "log-f-q"], ["trace_id", "log-f-trace"]].forEach(([k, el]) => { if ($(el).value.trim()) qs.set(k, $(el).value.trim()); });
-        const r = await fetch(`${API_BASE}/api/v1/environments/${id}/logs?${qs}`, {headers: authHeaders()});
+        const r = await rcaiFetch(`${API_BASE}/api/v1/environments/${id}/logs?${qs}`, {headers: authHeaders()});
         const body = await r.json();
         if (!r.ok) throw new Error((body.error && body.error.message) || `HTTP ${r.status}`);
         if (id !== envId) return;

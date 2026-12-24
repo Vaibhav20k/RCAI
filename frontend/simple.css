@@ -102,3 +102,10 @@
     .brand-meta h1 span { display: none; }
     .theme-switch-btn { flex: none; }
 }
+
+#key-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; padding: 12px 20px; font-size: 15px; background: var(--surface-1); border-bottom: 1px solid var(--accent); }
+#key-bar[hidden], #key-lock[hidden] { display: none; }
+#key-lock { margin-left: auto; margin-right: 8px; }
+#key-text { flex: 1 1 260px; }
+#key-input { flex: 1 1 200px; max-width: 320px; min-width: 0; min-height: 48px; padding: 0 12px; font-size: 16px; color: var(--text-primary); background: var(--surface-2); border: 1px solid var(--border-hover); border-radius: var(--radius-md); }
+#key-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

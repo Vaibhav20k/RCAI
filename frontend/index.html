@@ -16,7 +16,7 @@
         if (localStorage.getItem("rcai_terms")) loadFonts();
     </script>
     <link rel="stylesheet" href="style.css?v=5">
-    <link rel="stylesheet" href="simple.css?v=11">
+    <link rel="stylesheet" href="simple.css?v=12">
     <link rel="stylesheet" href="lab.css?v=1">
     <link rel="stylesheet" href="policies.css?v=2">
 </head>
@@ -30,6 +30,7 @@
                 <p>Finds out why a website or app is broken</p>
             </div>
         </div>
+        <button id="key-lock" type="button" class="theme-switch-btn" title="Forget the API key saved in this browser" hidden>Lock</button>
         <button id="theme-toggle-btn" type="button" class="theme-switch-btn">Colors</button>
     </header>
 
@@ -39,6 +40,12 @@
         <a class="nav-item" href="#lab" data-tab="tab-lab">Practice lab</a>
         <a class="nav-item" href="#about" data-tab="tab-about">About RCAI</a>
     </nav>
+
+    <form id="key-bar" novalidate hidden>
+        <label for="key-input" id="key-text" role="status"></label>
+        <input id="key-input" type="password" autocomplete="off" spellcheck="false" placeholder="API key">
+        <button id="key-save" class="s-btn main">Unlock</button>
+    </form>
 
     <!-- Check your website: tabs and steps for everyone; the technical tools are folded away at the bottom -->
     <main id="tab-environments" class="tab-panel active">
@@ -794,10 +801,11 @@
     </dialog>
 
     <script src="app.js?v=11"></script>
-    <script src="environments.js?v=6"></script>
-    <script src="simple.js?v=10"></script>
+    <script src="key.js?v=9"></script>
+    <script src="environments.js?v=9"></script>
+    <script src="simple.js?v=11"></script>
     <script src="lab-words.js?v=1"></script>
-    <script src="lab.js?v=1"></script>
+    <script src="lab.js?v=2"></script>
     <script src="lab-data.js?v=1"></script>
 </body>
 </html>

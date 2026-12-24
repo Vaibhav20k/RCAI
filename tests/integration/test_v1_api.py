@@ -124,6 +124,16 @@ def test_policies_match_what_the_page_really_stores():
     assert TestClient(app).get("/health").json()["version"] == app.version
 
 
+def test_every_protected_call_can_show_the_key_box():
+    import re
+    from pathlib import Path
+    front = Path(__file__).parents[2] / "frontend"
+    page = (front / "index.html").read_text(encoding="utf-8")
+    assert page.index("app.js?") < page.index("key.js?") < page.index("simple.js?") and 'id="key-bar"' in page
+    for name in ("simple.js", "environments.js", "lab.js"):
+        assert not re.search(r"[^\w]fetch\([^\n]*authHeaders", (front / name).read_text(encoding="utf-8")), name
+
+
 def test_render_config_lets_the_hosted_console_call_the_api():
     import re
     from pathlib import Path

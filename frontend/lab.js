@@ -12,8 +12,9 @@
     let faults = [], cases = [], area = "all", show = "all", turn = 0, S = null, busy = false;
 
     async function api(path, body) {
-        const r = await fetch(`${API_BASE}${path}`, {headers: authHeaders(), ...(body ? {method: "POST", body: JSON.stringify(body)} : {})});
+        const r = await rcaiFetch(`${API_BASE}${path}`, {headers: authHeaders(), ...(body ? {method: "POST", body: JSON.stringify(body)} : {})});
         const j = await r.json().catch(() => ({}));
+        if (r.status === 401) throw new Error("This RCAI is locked with an API key.");
         if (!r.ok) throw new Error((j.error && j.error.message) || j.detail || `RCAI answered with error ${r.status}.`);
         return path.startsWith("/api/v1/") ? j.data : j;
     }
