@@ -1,0 +1,36 @@
+/* Terms and privacy page, first-run screen and footer. Buttons and tables come from simple.css. */
+#policy-text { max-width: 760px; margin: 0 auto; padding: 40px 20px 60px; font-size: 16px; line-height: 1.6; color: var(--text-primary); }
+#policy-text h2, #gate h2 { font-size: 30px; font-weight: 600; line-height: 1.2; }
+#policy-text h3 { font-size: 24px; font-weight: 600; margin: 40px 0 8px; scroll-margin-top: 16px; }
+#policy-text h4 { font-size: 16px; margin: 20px 0 4px; }
+#policy-text ul, #gate ul { padding-left: 20px; }
+#policy-text li, #gate li { margin: 6px 0; }
+#policy-text p { margin: 6px 0; }
+#policy-text .quiet { color: var(--text-secondary); font-size: 14px; }
+#policy-text nav { display: flex; flex-wrap: wrap; gap: 0 20px; margin-top: 8px; }
+#policy-text a, .app-footer a { color: var(--accent); }
+#policy-text nav a, .app-footer a { display: inline-flex; align-items: center; min-height: 44px; }
+#policy-text code { font: 14px var(--font-mono); overflow-wrap: anywhere; }
+#policy-text table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+#policy-text :is(th, td) { padding: 10px 12px 10px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); font-size: 15px; }
+#policy-text summary { min-height: 44px; padding: 10px 0; cursor: pointer; }
+#policy-text pre { max-height: 420px; overflow: auto; padding: 12px; font: 13px/1.5 var(--font-mono); white-space: pre-wrap; background: var(--surface-2); border-radius: var(--radius-md); }
+#policy-undo { margin-top: 32px; }
+#policy-undo[hidden] { display: none; }
+:is(#policy-text, #gate, .app-footer) :is(a, button, summary, pre, input, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.app-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 24px; padding: 12px 20px; font-size: 14px; color: var(--text-secondary); border-top: 1px solid var(--border); }
+
+#gate { width: min(680px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 28px; overflow: auto; font: 16px/1.5 var(--font-ui); color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border-hover); border-radius: var(--radius-lg); }
+#gate::backdrop { background: var(--bg, #000); }
+#gate h2 { margin: 14px 0 8px; font-size: 26px; }
+#gate-text { height: min(260px, 32dvh); margin: 16px 0; overflow: auto; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md); }
+#gate-text #policy-text { padding: 16px; font-size: 14px; }
+#gate-text #policy-text h2 { font-size: 20px; }
+#gate-text #policy-text h3 { font-size: 18px; margin-top: 24px; }
+#gate-text #policy-text nav { display: none; }
+#gate label { display: flex; gap: 12px; align-items: flex-start; padding: 8px 0; cursor: pointer; }
+#gate-check { flex: none; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--accent); }
+#gate-note { min-height: 24px; color: var(--critical); }
+#gate .s-row { margin-top: 8px; }
+@media (max-width: 480px) { #gate { padding: 16px; } #gate > .brand-logo { width: 36px; height: 36px; } #gate-text { height: min(210px, 25dvh); margin: 10px 0; } #gate .s-btn { flex: 1 1 100%; } }

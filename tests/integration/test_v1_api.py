@@ -110,6 +110,20 @@ def test_every_script_is_served_and_only_uses_elements_that_exist():
     assert all(s["scenario_id"] in code["lab-words.js"] for s in client.get("/api/scenarios").json())  # every fault has a plain title
 
 
+def test_policies_match_what_the_page_really_stores():
+    import re
+    from pathlib import Path
+    front = Path(__file__).parents[2] / "frontend"
+    page = (front / "index.html").read_text(encoding="utf-8")
+    policies = page[page.index('<article id="policy-text">'):page.index("</article>")]
+    code = page + "".join(f.read_text(encoding="utf-8") for f in front.glob("*.js"))
+    stored = set(re.findall(r'localStorage\.(?:get|set|remove)Item\("(\w+)"', code))
+    assert "rcai_terms" in stored and all(f"<code>{k}</code>" in policies for k in stored)
+    assert "document.cookie" not in code and "sessionStorage" not in code  # the page says there are no cookies
+    assert '<link href="https://' not in page and 'rel="preconnect"' not in page  # nothing outside loads before consent
+    assert TestClient(app).get("/health").json()["version"] == app.version
+
+
 def test_render_config_lets_the_hosted_console_call_the_api():
     import re
     from pathlib import Path

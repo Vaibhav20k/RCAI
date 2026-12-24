@@ -5,12 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>RCAI: find out why your website is broken</title>
     <link rel="icon" type="image/svg+xml" href="logo.svg">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        // Google sees the visitor's address when fonts load, so this waits until the privacy policy is accepted.
+        function loadFonts() {
+            const l = document.createElement("link");
+            l.rel = "stylesheet";
+            l.href = "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;600;700&display=swap";
+            document.head.append(l);
+        }
+        if (localStorage.getItem("rcai_terms")) loadFonts();
+    </script>
     <link rel="stylesheet" href="style.css?v=5">
     <link rel="stylesheet" href="simple.css?v=11">
     <link rel="stylesheet" href="lab.css?v=1">
+    <link rel="stylesheet" href="policies.css?v=2">
 </head>
 <body>
     <!-- Top Instrument Header -->
@@ -374,7 +382,7 @@
                         <tr>
                             <td><strong>Ambiguity Handling</strong></td>
                             <td>Fails on unmodeled/composite faults</td>
-                            <td>Hallucinates root causes (40% error rate)</td>
+                            <td>Can name a cause without proof</td>
                             <td><strong style="color:var(--verified);">Bayesian Competing Hypotheses Tracking</strong></td>
                         </tr>
                         <tr>
@@ -680,7 +688,112 @@
         </div>
     </main>
 
-    <script src="app.js?v=9"></script>
+    <!-- Terms, privacy, storage and licences. The first-run screen shows this same text. Change POLICY_VERSION in app.js when it changes. -->
+    <main id="tab-policies" class="tab-panel">
+    <article id="policy-text">
+        <h2>Terms and privacy</h2>
+        <p class="quiet">Version of 24 December 2026. <span id="policy-agreed"></span></p>
+        <nav aria-label="On this page"><a href="#policies/terms">Terms of use</a> <a href="#policies/privacy">Privacy</a> <a href="#policies/cookies">Cookies and storage</a> <a href="#policies/licences">Licences</a></nav>
+
+        <section id="terms">
+            <h3>Terms of use</h3>
+            <p>These terms are between you and Vaibhav, who makes RCAI ("we"). By choosing "Agree and continue" you accept them. If you do not agree, do not use RCAI.</p>
+            <h4>What RCAI does</h4>
+            <p>RCAI checks websites and services, collects evidence about problems, names a likely cause and suggests a fix. The Practice lab is a simulation with made-up services.</p>
+            <h4>What you agree to</h4>
+            <ul>
+                <li>You are old enough to accept these terms where you live, or a parent or guardian accepts them for you.</li>
+                <li>You only check websites, connect services and upload logs that are yours or that you have permission to use.</li>
+                <li>You do not use RCAI to attack, overload or spy on anyone, or to break the law.</li>
+                <li>You read each suggested fix before you use it, and you keep a backup. You decide what to change, and you are responsible for that decision.</li>
+            </ul>
+            <h4>What we do not promise</h4>
+            <p>RCAI can be wrong, miss a problem or stop working. Its scores show how well the evidence fits. They are not chances in percent. Do not rely on RCAI alone for safety, medical, financial or other critical systems. RCAI is provided "as is", without any warranty.</p>
+            <h4>Our responsibility</h4>
+            <p>As far as the law allows, we are not responsible for lost data, lost income, downtime or other damage that comes from using RCAI. Nothing here removes rights that the law gives you and that cannot be taken away.</p>
+            <h4>Ownership, changes and ending</h4>
+            <p>Your data stays yours. The RCAI code is open source under the MIT licence, and these terms do not limit the rights that licence gives you. If these terms change in an important way, RCAI asks you to agree again. You can stop at any time by deleting the app and its data.</p>
+        </section>
+
+        <section id="privacy">
+            <h3>Privacy</h3>
+            <p><strong>In short:</strong> RCAI has no accounts, ads or tracking. When you run it on your own computer, your data stays there, and we cannot see it.</p>
+            <h4>What RCAI saves</h4>
+            <ul>
+                <li><strong>Websites:</strong> the addresses and settings you add, and the results of each check.</li>
+                <li><strong>Logs and release notes</strong> that you upload or send. Before saving, RCAI tries to remove passwords, keys, email addresses and card numbers. It can miss some, so check your logs first.</li>
+                <li><strong>Investigations:</strong> the evidence, the answer, what you approved, and a log of these steps.</li>
+                <li><strong>Activity log:</strong> the desktop app writes its steps and errors to <code>rcai.log</code>. It starts again each time you open the app.</li>
+                <li><strong>Keys for connected tools:</strong> saved encrypted. In the desktop app, the key that opens them is kept in Windows Credential Manager or the Mac Keychain.</li>
+            </ul>
+            <h4>Where it is saved</h4>
+            <ul>
+                <li><strong>Windows app:</strong> <code>%LOCALAPPDATA%\RCAI</code></li>
+                <li><strong>Mac app:</strong> <code>~/Library/Application Support/RCAI</code></li>
+                <li><strong>RCAI opened as a website:</strong> on the server that runs it, not on your computer. RCAI has no user accounts, so other visitors of that website may see what you enter. Do not enter private information there. The companies that host that website also see your internet address.</li>
+            </ul>
+            <h4>What leaves your computer</h4>
+            <ul>
+                <li><strong>Website checks:</strong> RCAI contacts the websites you add. They see your internet address, like when you visit them. After you add a public website, RCAI checks it every 5 minutes while it is open. You can change this or turn it off in the website's Settings.</li>
+                <li><strong>Fonts:</strong> after you agree, RCAI loads its letter styles from Google Fonts, so Google sees your internet address. See the <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google privacy policy</a>.</li>
+                <li><strong>Tools you connect:</strong> RCAI contacts log, metric or alert services only when you set them up.</li>
+                <li><strong>The app window:</strong> it uses the browser part built into your system, from Microsoft on Windows and Apple on Mac. Their own privacy rules apply to it.</li>
+                <li><strong>AI models:</strong> off by default. If you set up a hosted AI model, the problem description and evidence are sent to that provider.</li>
+            </ul>
+            <p>We do not sell your data.</p>
+            <h4>How long it is kept and how to delete it</h4>
+            <p>RCAI keeps data until you delete it. <strong>Remove website</strong> in a website's Settings deletes its settings, logs, keys and check results. Its past investigations and the step log stay, and they can contain parts of your logs. To delete everything, close RCAI, delete the folder above (on a Mac also <code>~/Library/WebKit/io.github.vaibhav20k.rcai</code>, if it is there), and remove the entry named "RCAI" from Windows Credential Manager or the Mac Keychain.</p>
+            <h4>Questions</h4>
+            <p>Ask through <a href="https://github.com/Vaibhav20k/RCAI/issues" target="_blank" rel="noopener">GitHub issues</a>. That page is public, so do not write private information there.</p>
+        </section>
+
+        <section id="cookies">
+            <h3>Cookies and storage</h3>
+            <p>RCAI does not use cookies. It saves these small settings in the browser or app window, on your device only:</p>
+            <div class="s-scroll"><table>
+                <thead><tr><th scope="col">Name</th><th scope="col">What it is for</th><th scope="col">When</th></tr></thead>
+                <tbody>
+                    <tr><td><code>rcai_terms</code></td><td>Remembers which terms you accepted and when</td><td>When you agree</td></tr>
+                    <tr><td><code>rcai_theme</code></td><td>Remembers your color choice</td><td>When you change colors</td></tr>
+                    <tr><td><code>rcai_api_key</code></td><td>Opens a protected RCAI server</td><td>Only if you set it</td></tr>
+                    <tr><td><code>RCAI_API_URL</code></td><td>Address of another RCAI server</td><td>Only if you set it</td></tr>
+                </tbody>
+            </table></div>
+            <p>None of them track you, so there is nothing to accept or reject one by one.</p>
+        </section>
+
+        <section id="licences">
+            <h3>Licences</h3>
+            <p>RCAI is open source under the <a href="https://github.com/Vaibhav20k/RCAI/blob/main/LICENSE" target="_blank" rel="noopener">MIT licence</a>. It is built with other open-source software, including Python, FastAPI, Uvicorn, Pydantic, HTTPX, Cryptography and pywebview.</p>
+            <details id="licence-list" hidden><summary>Licence texts of the software in this app</summary><pre id="licence-text" tabindex="0"></pre></details>
+        </section>
+
+        <div id="policy-undo" class="s-row" hidden><button type="button" class="s-btn">Withdraw my agreement</button></div>
+    </article>
+    </main>
+
+    <footer class="app-footer">
+        <span>RCAI <span id="app-version"></span></span>
+        <a href="#policies">Terms and privacy</a>
+        <a href="#policies/licences">Licences</a>
+        <a href="https://github.com/Vaibhav20k/RCAI/issues" target="_blank" rel="noopener">Report a problem</a>
+    </footer>
+
+    <dialog id="gate" aria-labelledby="gate-title">
+        <img class="brand-logo" src="logo.svg" alt="" width="48" height="48">
+        <h2 id="gate-title" tabindex="-1">Before you start</h2>
+        <ul>
+            <li>RCAI can be wrong. Read every fix before you use it.</li>
+            <li>Only check websites that are yours or that you have permission to check.</li>
+            <li>No accounts, ads, tracking or cookies. Fonts come from Google after you agree.</li>
+        </ul>
+        <div id="gate-text" tabindex="0" role="region" aria-label="Full terms and privacy text"></div>
+        <label><input id="gate-check" type="checkbox"> <span>I have read and agree to the terms of use and the privacy policy.</span></label>
+        <p id="gate-note" role="status"></p>
+        <div class="s-row"><button id="gate-yes" type="button" class="s-btn main">Agree and continue</button><button id="gate-no" type="button" class="s-btn">I do not agree</button></div>
+    </dialog>
+
+    <script src="app.js?v=11"></script>
     <script src="environments.js?v=6"></script>
     <script src="simple.js?v=10"></script>
     <script src="lab-words.js?v=1"></script>

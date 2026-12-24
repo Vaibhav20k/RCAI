@@ -35,7 +35,7 @@ settings = get_settings()
 configure_logging(settings.LOG_FORMAT)
 log = logging.getLogger("rcai.api")
 
-app = FastAPI(title="RCAI Investigation API", version="3.0.0",
+app = FastAPI(title="RCAI Investigation API", version="3.1.1",
               description="Persistent, tool-using incident investigation agent. See /docs and docs/API_REFERENCE.md.")
 app.include_router(v1_router)
 from backend.api.environments import router as env_router  # noqa: E402
@@ -125,7 +125,7 @@ def _sync_status(inc: Incident, rec) -> None:
 
 @app.get("/health")
 def health():
-    return {"status": "UP", "service": "rcai-investigation-backend", "version": "3.0.0",
+    return {"status": "UP", "service": "rcai-investigation-backend", "version": app.version,
             "llm_backend": settings.LLM_BACKEND, "data_source": settings.DATA_SOURCE,
             "remediation_target": settings.REMEDIATION_EXECUTION_TARGET,
             "auto_execution_enabled": settings.AUTO_EXECUTE_ENABLED, "timestamp": time.time()}
