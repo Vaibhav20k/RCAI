@@ -169,6 +169,21 @@
         logs: () => openTab("logs", true),
     };
 
+    // The guide on the first page. Everything in it that is not a link needs a website.
+    function go(name) {
+        if (!current) {
+            message("Check a website first. Type its address in the box above.", true);
+            return $("s-url").focus();
+        }
+        message("");
+        if (name === "why" && current.config.url) {
+            current.result = "";
+            openTab("overview");
+            doing.ask();
+        } else openTab(name === "why" ? "logs" : name, true);
+        $("s-site").scrollIntoView({block: "start"});
+    }
+
     async function run(text, fn) {
         if (busy) return;
         busy = true;
@@ -293,6 +308,7 @@
             const seen = h.ok ? "" : `website is not working: ${verdict(h).text} (${h.status || h.error_class})`;
             run("Looking for the problem…", () => investigate([seen, said].filter(Boolean).join(" ")));
         });
+        on("s-more", "click", (ev) => { const b = ev.target.closest("[data-go]"); if (b && !busy) go(b.dataset.go); });
         on("s-tabs", "click", (ev) => { if (ev.target.role === "tab") openTab(ev.target.id.slice(2)); });
         on("s-tabs", "keydown", (ev) => {
             const tabs = [...$("s-tabs").children], step = {ArrowRight: 1, ArrowLeft: -1}[ev.key];

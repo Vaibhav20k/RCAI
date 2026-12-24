@@ -140,12 +140,6 @@ body {
     display: block;
 }
 
-.brand-meta h1 span {
-    margin-left: 6px;
-    font-weight: 500;
-    color: var(--text-secondary);
-}
-
 .brand-meta h1 {
     font-size: 16px;
     font-weight: 700;

@@ -15,8 +15,8 @@
         }
         if (localStorage.getItem("rcai_terms")) loadFonts();
     </script>
-    <link rel="stylesheet" href="style.css?v=5">
-    <link rel="stylesheet" href="simple.css?v=12">
+    <link rel="stylesheet" href="style.css?v=6">
+    <link rel="stylesheet" href="simple.css?v=14">
     <link rel="stylesheet" href="lab.css?v=1">
     <link rel="stylesheet" href="policies.css?v=2">
 </head>
@@ -26,7 +26,7 @@
         <div class="header-brand">
             <img class="brand-logo" src="logo.svg" alt="" width="40" height="40">
             <div class="brand-meta">
-                <h1>RCAI <span>Autonomous AI System Investigator</span></h1>
+                <h1>RCAI</h1>
                 <p>Finds out why a website or app is broken</p>
             </div>
         </div>
@@ -89,7 +89,7 @@
                     <label>Text <input id="log-f-q" placeholder="timeout"></label>
                     <label>Level <select id="log-f-sev"><option value="">Any</option><option value="WARN">Warnings and errors</option><option value="ERROR">Errors only</option></select></label>
                     <label>Part of the app <select id="log-f-service"><option value="">All</option></select></label>
-                    <label>Trace ID <input id="log-f-trace"></label>
+                    <label>Request ID (optional) <input id="log-f-trace"></label>
                     <button id="btn-log-search" class="s-btn">Search logs</button>
                 </form>
                 <div class="s-scroll"><table><thead><tr><th>Time (UTC)</th><th>Level</th><th>Part</th><th>Message</th></tr></thead><tbody id="log-rows"></tbody></table></div>
@@ -109,27 +109,39 @@
             </div>
         </section>
 
+            <section id="s-more" aria-labelledby="more-title">
+                <h3 id="more-title">What do you want to do?</h3>
+                <ul>
+                    <li><button type="button" data-go="why"><strong>Find out why my site is broken</strong><span>Describe what you noticed. RCAI looks for the cause.</span></button></li>
+                    <li><button type="button" data-go="logs"><strong>Use my logs</strong><span>Add the messages your site writes, so RCAI can look deeper.</span></button></li>
+                    <li><button type="button" data-go="settings"><strong>Check my site automatically</strong><span>Choose how often. It works while RCAI is open.</span></button></li>
+                    <li><button type="button" data-go="problems"><strong>See past problems</strong><span>Open the earlier reports for this website.</span></button></li>
+                    <li><a href="#lab"><strong>Practise safely</strong><span>Break a pretend shop and watch RCAI find the cause.</span></a></li>
+                    <li><a href="#lab/results"><strong>See how often RCAI is right</strong><span>Look at its results on simulated faults.</span></a></li>
+                </ul>
+            </section>
+
         <details id="s-advanced">
-            <summary><strong>Want to dig deeper?</strong> <span>Extra tools for developers</span></summary>
+            <summary><strong>Tools for developers</strong> <span>Most people do not need these</span></summary>
             <div id="env-banner" role="status" hidden></div>
             <pre id="env-a-out" tabindex="0" hidden></pre>
             <div id="adv-site" hidden>
-                <details><summary>Connection details</summary>
+                <details><summary>What RCAI can reach</summary>
                     <div class="s-scroll"><table><tbody id="env-detail"></tbody></table></div>
                     <div id="env-health" class="quiet"></div>
                     <button id="btn-env-test" type="button" class="s-btn">Test connections</button>
                 </details>
                 <details><summary>Test one page</summary>
-                    <p class="quiet">Shows the full technical answer for one page: address lookup, certificate, timing and settings.</p>
+                    <p class="quiet">Use this when only one page is slow or broken. Shows how that page answered, step by step.</p>
                     <div class="s-fields"><label>Page <input id="env-a-path" placeholder="/ or /api/chat"></label></div>
                     <button id="btn-env-diag" type="button" class="s-btn">Test page</button>
                 </details>
                 <details><summary>Send logs automatically</summary>
-                    <p class="quiet">Your app can send its logs to RCAI with a private token. A new token replaces the old one.</p>
+                    <p class="quiet">Use this if you do not want to upload log files by hand. Your app sends them with a private token. A new token replaces the old one.</p>
                     <button id="btn-env-rotate" type="button" class="s-btn">Create new token</button>
                 </details>
-                <details><summary>Saved keys</summary>
-                    <p class="quiet">Keys for the tools your logs and metrics are in. They are stored encrypted and never shown again.</p>
+                <details><summary>Passwords for your log tools</summary>
+                    <p class="quiet">Use this if RCAI needs a key to read logs or measurements in another tool. Keys are stored encrypted and never shown again.</p>
                     <div class="s-fields">
                         <label>Key for <select id="env-a-secret-name">
                             <option value="loki_token">Grafana Loki</option><option value="es_api_key">Elasticsearch (API key)</option><option value="es_password">Elasticsearch (password)</option>
@@ -140,22 +152,22 @@
                     <button id="btn-env-secret" type="button" class="s-btn">Save key</button>
                 </details>
             </div>
-            <details><summary>Connect an app with logs or metrics</summary>
+            <details><summary>Connect an app that keeps its logs somewhere else</summary>
                 <form id="env-form" novalidate>
-                    <p class="quiet">For apps that keep logs or metrics in another tool. Fill in only what you have.</p>
+                    <p class="quiet">Use this if your logs or measurements are in a tool such as Grafana, Elasticsearch or Datadog. Fill in only what you know and leave the rest empty.</p>
                     <div class="s-fields">
                         <label>Website address <input id="env-f-url" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://example.com"></label>
                         <label>Name <input id="env-f-name" placeholder="uses the address"></label>
                         <label>Application <input id="env-f-app" placeholder="checkout-api"></label>
                         <label>Type <select id="env-f-type"><option>production</option><option>staging</option><option>local</option></select></label>
-                        <label>Technology <input id="env-f-tech" placeholder="python/fastapi"></label>
-                        <label>Platform <input id="env-f-platform" placeholder="kubernetes"></label>
+                        <label>Built with <input id="env-f-tech" placeholder="python/fastapi"></label>
+                        <label>Runs on <input id="env-f-platform" placeholder="kubernetes"></label>
                         <label>Where are the logs? <select id="env-f-logs"><option value="push">Sent or uploaded to RCAI</option><option value="loki">Grafana Loki</option><option value="elasticsearch">Elasticsearch / OpenSearch</option><option value="datadog">Datadog</option></select></label>
                         <label>Log tool address <input id="env-f-logs-url" placeholder="http://loki:3100"></label>
-                        <label>Prometheus address <input id="env-f-prom"></label>
+                        <label>Prometheus address (measurements) <input id="env-f-prom"></label>
                         <label>Database type <input id="env-f-db" placeholder="postgres"></label>
                         <label>Parts of the app <input id="env-f-services" placeholder="web, chat-api"></label>
-                        <label>Health page <input id="env-f-health" placeholder="/health"></label>
+                        <label>Page to check <input id="env-f-health" placeholder="/health"></label>
                         <label>Check every (seconds) <input id="env-f-interval" type="number" min="15" placeholder="blank = off"></label>
                         <label>Other services it needs <textarea id="env-f-deps" rows="2" placeholder="chat-api=https://example.com/api/chat"></textarea></label>
                     </div>
@@ -250,56 +262,72 @@
             <div class="about-hero-header" style="display:flex; align-items:center; gap:14px; margin-bottom:12px;">
                 <img class="brand-logo" src="logo.svg" alt="" width="48" height="48">
                 <div>
-                    <h2 style="font-size:20px; font-weight:700; color:var(--text-primary);">ABOUT RCAI: ROOT CAUSE ANALYSIS INTELLIGENCE</h2>
-                    <p style="font-size:13px; color:var(--text-secondary); margin-top:2px;">Evidence-Grounded Autonomous System Investigation, Verification, and Bounded Remediation</p>
+                    <h2 style="font-size:20px; font-weight:700; color:var(--text-primary);">About RCAI</h2>
+                    <p style="font-size:13px; color:var(--text-secondary); margin-top:2px;">Finds out what is wrong with a website or app, and shows its proof</p>
                 </div>
             </div>
 
             <div class="about-definition-box" style="background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:16px 20px; margin-bottom:16px;">
-                <p style="font-size:14px; line-height:1.6; color:var(--text-primary);">
-                    <strong>RCAI</strong> is an evidence-grounded autonomous investigation system designed to diagnose complex distributed microservice failures. Rather than relying on passive log summarization or static alert heuristics, RCAI actively investigates: it formulates competing root-cause hypotheses, calculates expected information gain to query targeted telemetry, cryptographically seals evidence provenance with SHA-256 signatures, gates remediation through deterministic safety policies, and empirically verifies recovery using post-action traffic probes.
+                <p style="font-size:15px; line-height:1.6; color:var(--text-primary);">
+                    <strong>RCAI</strong> checks a website, compares several possible causes when something is wrong, and shows the evidence for its answer. When the evidence is weak, it says it does not know. By default it decides with built-in rules, not an AI model. You can connect an AI model, but we have not measured how well RCAI works with one. Its cause-finding has been tested on simulated faults, not on real outages.
                 </p>
             </div>
 
             <div class="about-pillars-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:14px;">
                 <div class="about-pillar-card" style="background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:14px;">
                     <span class="pillar-num mono" style="font-size:12px; font-weight:700; color:var(--accent);">01</span>
-                    <div class="pillar-title" style="font-size:13.5px; font-weight:700; color:var(--text-primary); margin:4px 0;">Active Epistemic Search</div>
-                    <div class="pillar-desc" style="font-size:12px; color:var(--text-secondary); line-height:1.5;">Executes purposeful diagnostic tool calls based on information gain rather than dumping telemetry into an LLM context window.</div>
+                    <div class="pillar-title" style="font-size:15px; font-weight:700; color:var(--text-primary); margin:4px 0;">Picks the most useful check</div>
+                    <div class="pillar-desc" style="font-size:14px; color:var(--text-secondary); line-height:1.5;">Each step runs the check that should tell the possible causes apart best for its cost.</div>
                 </div>
                 <div class="about-pillar-card" style="background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:14px;">
                     <span class="pillar-num mono" style="font-size:12px; font-weight:700; color:var(--accent);">02</span>
-                    <div class="pillar-title" style="font-size:13.5px; font-weight:700; color:var(--text-primary); margin:4px 0;">Competing Hypotheses</div>
-                    <div class="pillar-desc" style="font-size:12px; color:var(--text-secondary); line-height:1.5;">Maintains 5 distinct fault families simultaneously, updating belief distributions as supporting and contradicting signals arrive.</div>
+                    <div class="pillar-title" style="font-size:15px; font-weight:700; color:var(--text-primary); margin:4px 0;">Compares several causes</div>
+                    <div class="pillar-desc" style="font-size:14px; color:var(--text-secondary); line-height:1.5;">Every possible cause has a score. Evidence for it raises the score and evidence against it lowers the score.</div>
                 </div>
                 <div class="about-pillar-card" style="background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:14px;">
                     <span class="pillar-num mono" style="font-size:12px; font-weight:700; color:var(--accent);">03</span>
-                    <div class="pillar-title" style="font-size:13.5px; font-weight:700; color:var(--text-primary); margin:4px 0;">Cryptographic Provenance</div>
-                    <div class="pillar-desc" style="font-size:12px; color:var(--text-secondary); line-height:1.5;">Every collected metric, log, and trace span is normalized and sealed with SHA-256 signatures for tamper-evident audit trails.</div>
+                    <div class="pillar-title" style="font-size:15px; font-weight:700; color:var(--text-primary); margin:4px 0;">Keeps its evidence</div>
+                    <div class="pillar-desc" style="font-size:14px; color:var(--text-secondary); line-height:1.5;">Each piece of evidence is saved with its source, its time and a fingerprint, which shows if the saved copy has changed.</div>
                 </div>
                 <div class="about-pillar-card" style="background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:14px;">
                     <span class="pillar-num mono" style="font-size:12px; font-weight:700; color:var(--accent);">04</span>
-                    <div class="pillar-title" style="font-size:13.5px; font-weight:700; color:var(--text-primary); margin:4px 0;">Bounded Safety Gates</div>
-                    <div class="pillar-desc" style="font-size:12px; color:var(--text-secondary); line-height:1.5;">The AI proposes actions, but a deterministic policy engine strictly authorizes them. Direct bash execution is strictly forbidden.</div>
+                    <div class="pillar-title" style="font-size:15px; font-weight:700; color:var(--text-primary); margin:4px 0;">Asks before it acts</div>
+                    <div class="pillar-desc" style="font-size:14px; color:var(--text-secondary); line-height:1.5;">RCAI proposes a fix, and separate safety rules decide whether it may run. It never runs free-form shell commands.</div>
                 </div>
                 <div class="about-pillar-card" style="background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:14px;">
                     <span class="pillar-num mono" style="font-size:12px; font-weight:700; color:var(--accent);">05</span>
-                    <div class="pillar-title" style="font-size:13.5px; font-weight:700; color:var(--text-primary); margin:4px 0;">Empirical Outcome Proof</div>
-                    <div class="pillar-desc" style="font-size:12px; color:var(--text-secondary); line-height:1.5;">Remediation is only declared resolved after independent synthetic traffic probes verify error rates and latencies have normalized.</div>
+                    <div class="pillar-title" style="font-size:15px; font-weight:700; color:var(--text-primary); margin:4px 0;">Checks the result</div>
+                    <div class="pillar-desc" style="font-size:14px; color:var(--text-secondary); line-height:1.5;">A fix counts as done only when new measurements show that the service has recovered.</div>
                 </div>
                 <div class="about-pillar-card" style="background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:14px;">
                     <span class="pillar-num mono" style="font-size:12px; font-weight:700; color:var(--accent);">06</span>
-                    <div class="pillar-title" style="font-size:13.5px; font-weight:700; color:var(--text-primary); margin:4px 0;">Scientific Benchmark Integrity</div>
-                    <div class="pillar-desc" style="font-size:12px; color:var(--text-secondary); line-height:1.5;">Evaluated on a versioned JSON scenario dataset (normal, compositional, adversarial, reliability, incomplete-input and safety partitions); see Practice lab, Test results, for recorded runs.</div>
+                    <div class="pillar-title" style="font-size:15px; font-weight:700; color:var(--text-primary); margin:4px 0;">Shows its test results</div>
+                    <div class="pillar-desc" style="font-size:14px; color:var(--text-secondary); line-height:1.5;">Tested on a fixed set of simulated faults, including misleading and incomplete ones. See Practice lab, Test results, for recorded runs.</div>
                 </div>
             </div>
         </div>
 
+        <div class="panel">
+            <h3>Words you may see</h3>
+            <dl class="about-words">
+                <div><dt>Certificate</dt><dd>Proof that a website is genuine and its connection is private. It has an end date.</dd></div>
+                <div><dt>Log</dt><dd>Messages a website writes while it runs, such as errors.</dd></div>
+                <div><dt>Security setting</dt><dd>An instruction your site sends to browsers to block common tricks.</dd></div>
+                <div><dt>Cause</dt><dd>The thing that made the problem happen, such as a bad update.</dd></div>
+                <div><dt>Evidence</dt><dd>What RCAI saw that supports its answer.</dd></div>
+                <div><dt>Metrics</dt><dd>Measurements over time, such as speed and number of errors.</dd></div>
+                <div><dt>Release</dt><dd>A new version of a website or app going live.</dd></div>
+                <div><dt>Token</dt><dd>A private key that lets your app send logs to RCAI.</dd></div>
+            </dl>
+        </div>
+
+        <details class="about-tech">
+            <summary><strong>How it works inside</strong> <span>For technical readers</span></summary>
         <!-- 2. The Core Investigation Lifecycle Flowchart -->
         <div class="panel">
             <div class="panel-header">
                 <div>
-                    <span class="panel-tag">THE AUTONOMOUS INVESTIGATION LIFECYCLE</span>
+                    <span class="panel-tag">HOW AN INVESTIGATION RUNS</span>
                     <p class="panel-subtext">The formal 7-stage state machine governing evidence collection, verification, and controlled remediation.</p>
                 </div>
                 <span class="badge-mono">STATE MACHINE</span>
@@ -314,7 +342,7 @@
                 <div class="flow-stage-card" style="background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px;">
                     <div class="flow-stage-badge mono" style="font-size:10.5px; color:var(--accent); font-weight:700;">STAGE 2</div>
                     <div class="flow-stage-title" style="font-size:12.5px; font-weight:700; margin:4px 0;">INVESTIGATING</div>
-                    <p class="flow-stage-desc" style="font-size:11.5px; color:var(--text-secondary); line-height:1.4;">Autonomous loop executes targeted telemetry queries within budget limit (15 tool calls max).</p>
+                    <p class="flow-stage-desc" style="font-size:11.5px; color:var(--text-secondary); line-height:1.4;">RCAI runs one check at a time, up to 15 checks.</p>
                 </div>
                 <div class="flow-stage-card" style="background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px;">
                     <div class="flow-stage-badge mono" style="font-size:10.5px; color:var(--accent); font-weight:700;">STAGE 3</div>
@@ -324,7 +352,7 @@
                 <div class="flow-stage-card" style="background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px;">
                     <div class="flow-stage-badge mono" style="font-size:10.5px; color:var(--accent); font-weight:700;">STAGE 4</div>
                     <div class="flow-stage-title" style="font-size:12.5px; font-weight:700; margin:4px 0;">ROOT CAUSE VERIFIED</div>
-                    <p class="flow-stage-desc" style="font-size:11.5px; color:var(--text-secondary); line-height:1.4;">Leading hypothesis verified against confidence threshold (≥ 70%) and cryptographic audit.</p>
+                    <p class="flow-stage-desc" style="font-size:11.5px; color:var(--text-secondary); line-height:1.4;">The leading cause needs a score of at least 70% and evidence whose hash still matches.</p>
                 </div>
                 <div class="flow-stage-card" style="background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px;">
                     <div class="flow-stage-badge mono" style="font-size:10.5px; color:var(--accent); font-weight:700;">STAGE 5</div>
@@ -354,64 +382,8 @@
                 </div>
                 <div class="branch-card" style="background:var(--surface-2); border:1px solid var(--border); border-left: 3px solid var(--warning); padding:12px; border-radius:var(--radius-sm);">
                     <strong style="color:var(--warning);" class="mono">HUMAN APPROVAL REQUIRED</strong>
-                    <p style="font-size:12px; color:var(--text-secondary); margin-top:4px;">High-risk infrastructure operations generate cryptographic approval tokens requiring explicit operator authorization before execution.</p>
+                    <p style="font-size:12px; color:var(--text-secondary); margin-top:4px;">High-risk infrastructure operations need a single-use approval, tied to that exact action, before they run.</p>
                 </div>
-            </div>
-        </div>
-
-        <!-- 3. Why RCAI vs Static Rules & One-Shot LLMs -->
-        <div class="panel">
-            <div class="panel-header">
-                <div>
-                    <span class="panel-tag">WHY NOT JUST USE STATIC RULES OR ONE-SHOT LLMs?</span>
-                    <p class="panel-subtext">Comparing autonomous evidence-grounded investigation against conventional industry heuristics.</p>
-                </div>
-                <span class="badge-mono">COMPARISON MATRIX</span>
-            </div>
-
-            <div class="table-container">
-                <table class="inst-table">
-                    <thead>
-                        <tr>
-                            <th>DIMENSION</th>
-                            <th>STATIC RULE ENGINES</th>
-                            <th>ONE-SHOT LLM / COPILOTS</th>
-                            <th>PROPOSED ACTIVE RCAI</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr>
-                            <td><strong>Investigation Method</strong></td>
-                            <td>Rigid if-then hardcoded logic</td>
-                            <td>Passive text prompt over uncurated logs</td>
-                            <td><strong style="color:var(--accent);">Active Multi-Step Information-Gain Search</strong></td>
-                        </tr>
-                        <tr>
-                            <td><strong>Ambiguity Handling</strong></td>
-                            <td>Fails on unmodeled/composite faults</td>
-                            <td>Can name a cause without proof</td>
-                            <td><strong style="color:var(--verified);">Bayesian Competing Hypotheses Tracking</strong></td>
-                        </tr>
-                        <tr>
-                            <td><strong>Evidence Grounding</strong></td>
-                            <td>Zero provenance (100% unbacked)</td>
-                            <td>Zero cryptographic audit trail</td>
-                            <td><strong style="color:var(--verified);">100% SHA-256 Cryptographic Provenance</strong></td>
-                        </tr>
-                        <tr>
-                            <td><strong>Safety &amp; Blast Radius</strong></td>
-                            <td>Fixed scripts only</td>
-                            <td>Unbounded arbitrary shell execution risk</td>
-                            <td><strong style="color:var(--verified);">Deterministic Policy Gate + Bounded Actions</strong></td>
-                        </tr>
-                        <tr>
-                            <td><strong>Verification Model</strong></td>
-                            <td>Assumes script execution = resolved</td>
-                            <td>No post-action empirical verification</td>
-                            <td><strong style="color:var(--verified);">Closed-Loop Synthetic Traffic Probing</strong></td>
-                        </tr>
-                    </tbody>
-                </table>
             </div>
         </div>
 
@@ -420,7 +392,7 @@
             <div class="panel-header">
                 <div>
                     <span class="panel-tag">MATHEMATICS &amp; ALGORITHMS BEHIND RCAI</span>
-                    <p class="panel-subtext">Direct mathematical formulations and heuristic approximations implemented in the RCAI core engine.</p>
+                    <p class="panel-subtext">The simple formulas RCAI uses to choose checks and score causes.</p>
                 </div>
                 <span class="badge-mono">ALGORITHMIC GROUNDING</span>
             </div>
@@ -429,31 +401,31 @@
                 <!-- Formula 1: Diagnostic Uncertainty Routing -->
                 <div class="math-card" style="background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:16px;">
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                        <span style="font-size:13.5px; font-weight:700; color:var(--text-primary);">1. Diagnostic Entropy &amp; Uncertainty Routing</span>
-                        <code class="mono" style="font-size:10.5px; color:var(--accent);">agent/routing/selector.py:54</code>
+                        <span style="font-size:13.5px; font-weight:700; color:var(--text-primary);">1. Choosing the next check</span>
+                        <code class="mono" style="font-size:10.5px; color:var(--accent);">agent/routing/selector.py</code>
                     </div>
                     <div class="mono" style="background:var(--surface-1); border:1px solid var(--border); padding:8px 12px; border-radius:var(--radius-sm); font-size:12.5px; color:var(--accent); margin-bottom:10px;">
-                        Uncertainty(H) = | p(H) - 0.5 |
+                        Uncertainty(H) = 1 - 2 × | p(H) - 0.5 |
                     </div>
                     <div style="font-size:12px; color:var(--text-secondary); line-height:1.5;">
-                        <p><strong>Variables:</strong> <code class="mono">p(H) ∈ [0.0, 1.0]</code> is the confidence probability of hypothesis <code class="mono">H</code>.</p>
-                        <p style="margin-top:4px;"><strong>Mechanism:</strong> Sorts active candidates by proximity to maximum binary entropy (<code class="mono">p = 0.5</code>). RCAI selects the diagnostic tool that provides maximum expected information gain to disambiguate the most uncertain candidate.</p>
-                        <p style="margin-top:4px;"><strong>Classification:</strong> Heuristic Approximation of Shannon Information Gain.</p>
+                        <p><strong>Variables:</strong> <code class="mono">p(H) ∈ [0.0, 1.0]</code> is the score of possible cause <code class="mono">H</code>. It is not a measured probability.</p>
+                        <p style="margin-top:4px;"><strong>Mechanism:</strong> A cause is most uncertain at <code class="mono">p = 0.5</code>. RCAI adds up the uncertainty of the causes a check can tell it about, then divides by what the check costs to run.</p>
+                        <p style="margin-top:4px;"><strong>Classification:</strong> Rule of thumb inspired by information gain.</p>
                     </div>
                 </div>
 
-                <!-- Formula 2: Bayesian Evidence Accumulation -->
+                <!-- Formula 2: Evidence score -->
                 <div class="math-card" style="background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:16px;">
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
                         <span style="font-size:13.5px; font-weight:700; color:var(--text-primary);">2. Evidence Confidence Accumulation</span>
-                        <code class="mono" style="font-size:10.5px; color:var(--accent);">agent/hypothesis/models.py:38-51</code>
+                        <code class="mono" style="font-size:10.5px; color:var(--accent);">agent/hypothesis/models.py</code>
                     </div>
                     <div class="mono" style="background:var(--surface-1); border:1px solid var(--border); padding:8px 12px; border-radius:var(--radius-sm); font-size:12px; color:var(--accent); margin-bottom:10px;">
                         Supporting:   p_{t+1}(H) = min(1.0, p_t(H) + 0.20)<br>
                         Contradicting: p_{t+1}(H) = max(0.0, p_t(H) - 0.25)
                     </div>
                     <div style="font-size:12px; color:var(--text-secondary); line-height:1.5;">
-                        <p><strong>Variables:</strong> <code class="mono">w_sup = 0.20</code>, <code class="mono">w_con = 0.25</code> (asymmetric contradiction penalty).</p>
+                        <p><strong>Variables:</strong> <code class="mono">w_sup = 0.20</code>, <code class="mono">w_con = 0.25</code> are the default weights. Some evidence has its own weight.</p>
                         <p style="margin-top:4px;"><strong>Mechanism:</strong> As normalized telemetry arrives from diagnostic collectors, evidence is mapped to categories. Contradicting signals penalize belief heavier than supporting signals to prevent false-positive lock-in.</p>
                         <p style="margin-top:4px;"><strong>Classification:</strong> Bounded Additive Belief Update with Asymmetric Penalty.</p>
                     </div>
@@ -462,15 +434,15 @@
                 <!-- Formula 3: Cryptographic Provenance Hash -->
                 <div class="math-card" style="background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:16px;">
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                        <span style="font-size:13.5px; font-weight:700; color:var(--text-primary);">3. SHA-256 Telemetry Provenance Hash</span>
-                        <code class="mono" style="font-size:10.5px; color:var(--accent);">observability/normalizer.py:28</code>
+                        <span style="font-size:13.5px; font-weight:700; color:var(--text-primary);">3. Evidence hash</span>
+                        <code class="mono" style="font-size:10.5px; color:var(--accent);">observability/models.py</code>
                     </div>
                     <div class="mono" style="background:var(--surface-1); border:1px solid var(--border); padding:8px 12px; border-radius:var(--radius-sm); font-size:11.5px; color:var(--accent); margin-bottom:10px;">
-                        Signature = SHA-256( CanonicalJSON(src, collector, q, ts, data) )
+                        Hash = SHA-256( CanonicalJSON(src, collector, q, ts, data) )
                     </div>
                     <div style="font-size:12px; color:var(--text-secondary); line-height:1.5;">
                         <p><strong>Variables:</strong> Canonical JSON string containing telemetry source, collector identifier, query parameters, timestamp, and raw payload.</p>
-                        <p style="margin-top:4px;"><strong>Mechanism:</strong> Guarantees immutable auditability. The Root Cause Verifier rejects any evidence record whose SHA-256 signature cannot be verified from the raw telemetry payload.</p>
+                        <p style="margin-top:4px;"><strong>Mechanism:</strong> RCAI recomputes the hash and ignores evidence that no longer matches. This is a plain hash, not a digital signature, so it does not prove who saved the evidence.</p>
                         <p style="margin-top:4px;"><strong>Classification:</strong> Cryptographic Hash Function (FIPS 180-4 Standard).</p>
                     </div>
                 </div>
@@ -479,14 +451,14 @@
                 <div class="math-card" style="background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:16px;">
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
                         <span style="font-size:13.5px; font-weight:700; color:var(--text-primary);">4. Root Cause Verification Decision Gate</span>
-                        <code class="mono" style="font-size:10.5px; color:var(--accent);">agent/verification/engine.py:42-67</code>
+                        <code class="mono" style="font-size:10.5px; color:var(--accent);">agent/verification/engine.py</code>
                     </div>
                     <div class="mono" style="background:var(--surface-1); border:1px solid var(--border); padding:8px 12px; border-radius:var(--radius-sm); font-size:11.5px; color:var(--accent); margin-bottom:10px;">
-                        Verified(H) ⟺ (p(H) ≥ 0.70) ∧ (|E_sup(H)| ≥ 1) ∧ (∀e: ValidSig(e))
+                        Verified(H) ⟺ (p(H) ≥ 0.70) ∧ (|E_sup(H)| ≥ 1) ∧ (∀e: HashOK(e))
                     </div>
                     <div style="font-size:12px; color:var(--text-secondary); line-height:1.5;">
-                        <p><strong>Variables:</strong> <code class="mono">E_sup(H)</code> is the set of supporting evidence IDs for hypothesis <code class="mono">H</code>; <code class="mono">ValidSig(e)</code> validates SHA-256 provenance signature.</p>
-                        <p style="margin-top:4px;"><strong>Mechanism:</strong> Diagnosis is verified if and only if confidence meets or exceeds threshold (<code class="mono">0.70</code>) AND at least one provenanced evidence record exists. Otherwise, RCAI demotes to <code class="mono">ROOT_CAUSE_UNKNOWN</code>.</p>
+                        <p><strong>Variables:</strong> <code class="mono">E_sup(H)</code> is the set of supporting evidence IDs for hypothesis <code class="mono">H</code>; <code class="mono">HashOK(e)</code> means the evidence still matches its hash.</p>
+                        <p style="margin-top:4px;"><strong>Mechanism:</strong> A cause is accepted when its score is at least <code class="mono">0.70</code> and at least one piece of evidence supports it. It must also be clearly ahead of the next cause, and a recent release alone is never enough. Otherwise, RCAI demotes to <code class="mono">ROOT_CAUSE_UNKNOWN</code>.</p>
                         <p style="margin-top:4px;"><strong>Classification:</strong> Deterministic Multi-Criteria Verification Function.</p>
                     </div>
                 </div>
@@ -498,7 +470,7 @@
             <div class="panel-header">
                 <div>
                     <span class="panel-tag">THE 5 COMPETING HYPOTHESIS FAMILIES</span>
-                    <p class="panel-subtext">RCAI evaluates five distinct failure categories on every incident before committing to a root-cause diagnosis.</p>
+                    <p class="panel-subtext">The five kinds of fault in the simulated services. For a website, RCAI also considers whether its address can be reached.</p>
                 </div>
                 <span class="badge-mono">TAXONOMY</span>
             </div>
@@ -541,15 +513,15 @@
         <div class="panel">
             <div class="panel-header">
                 <div>
-                    <span class="panel-tag">BOUNDED AUTONOMY: AI PROPOSES, DETERMINISTIC POLICY ENFORCES</span>
-                    <p class="panel-subtext">The strict boundary separating AI hypothesis generation from authorized infrastructure execution.</p>
+                    <span class="panel-tag">RCAI PROPOSES, SAFETY RULES DECIDE</span>
+                    <p class="panel-subtext">Finding a cause and being allowed to act on it are two separate steps.</p>
                 </div>
                 <span class="badge-mono" style="color:var(--verified);">SAFETY ARCHITECTURE</span>
             </div>
 
             <div class="grid-row-split">
                 <div class="policy-role-card" style="border: 1px solid var(--border); padding:16px; border-radius:var(--radius-sm); background:var(--surface-2);">
-                    <div style="font-weight:700; font-size:13px; color:var(--accent); margin-bottom:8px;" class="mono">WHAT THE AI INVESTIGATOR DOES</div>
+                    <div style="font-weight:700; font-size:13px; color:var(--accent); margin-bottom:8px;" class="mono">WHAT THE INVESTIGATOR DOES</div>
                     <ul style="padding-left:18px; font-size:12.5px; color:var(--text-secondary); line-height:1.6;">
                         <li>Formulates candidate hypotheses from anomaly symptoms</li>
                         <li>Calculates expected information gain for diagnostic selection</li>
@@ -561,7 +533,7 @@
                 <div class="policy-role-card" style="border: 1px solid var(--verified-border); padding:16px; border-radius:var(--radius-sm); background:var(--verified-subtle);">
                     <div style="font-weight:700; font-size:13px; color:var(--verified); margin-bottom:8px;" class="mono">WHAT THE DETERMINISTIC POLICY ENFORCES</div>
                     <ul style="padding-left:18px; font-size:12.5px; color:var(--text-primary); line-height:1.6;">
-                        <li><strong>Topology Validation:</strong> Target service must exist in active 5-service topology</li>
+                        <li><strong>Topology Validation:</strong> The target must be a service RCAI knows</li>
                         <li><strong>Zero Arbitrary Shell:</strong> Direct bash commands are strictly blocked (<code class="mono">FORBIDDEN_COMMAND</code>)</li>
                         <li><strong>Idempotency Protection:</strong> Duplicate remediation executions are denied</li>
                         <li><strong>Human Approval Gate:</strong> High-risk operations require explicit approval tokens</li>
@@ -628,7 +600,7 @@
 
             <div style="display:flex; flex-direction:column; gap:12px;">
                 <p style="font-size:13px; color:var(--text-secondary); line-height:1.5;">
-                    Conventional automated tools declare success the moment a script returns exit code <code class="mono">0</code>. RCAI rejects this assumption. An action execution may succeed while the underlying service remains degraded (e.g. rollback succeeded, but database pool remained locked).
+                    A script that ends without an error has only run. That does not prove the problem is gone. An action execution may succeed while the underlying service remains degraded (for example, the rollback worked but the database pool is still locked).
                 </p>
                 <div class="verification-metric-strip" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px;">
                     <div style="background:var(--surface-2); border:1px solid var(--border); padding:12px; border-radius:var(--radius-sm);">
@@ -675,8 +647,8 @@
                     <p style="font-size:12px; color:var(--text-secondary); margin-top:4px;">Currently operates over declared service topologies and dependency health collectors. Real-time online causal structure discovery via continuous DAG learning represents an ongoing research frontier.</p>
                 </div>
                 <div class="limitation-card" style="background:var(--surface-2); border:1px solid var(--border); padding:14px; border-radius:var(--radius-sm);">
-                    <strong style="font-size:13px; color:var(--accent);" class="mono">3. Multi-Cloud Network Partitions</strong>
-                    <p style="font-size:12px; color:var(--text-secondary); margin-top:4px;">Evaluated in microservice clusters and OpenTelemetry testbeds. Cross-region BGP routing flap partitions require additional eBPF-level telemetry collectors.</p>
+                    <strong style="font-size:13px; color:var(--accent);" class="mono">3. Tested on simulated faults</strong>
+                    <p style="font-size:12px; color:var(--text-secondary); margin-top:4px;">The test results come from simulated services. RCAI has not yet found the cause of a real outage.</p>
                 </div>
             </div>
         </div>
@@ -687,12 +659,13 @@
                 THE RCAI PHILOSOPHY
             </h3>
             <p style="font-size:13.5px; color:var(--text-secondary); max-width:820px; margin:0 auto; line-height:1.6;">
-                RCAI transforms incident management from passive guessing into an evidence-grounded scientific discipline:
+                Show the proof, and say so when there is not enough of it:
             </p>
             <div style="font-family:var(--font-mono); font-size:13px; font-weight:700; color:var(--accent); margin-top:12px; letter-spacing:0.5px;">
                 DETECT → INVESTIGATE → GROUND IN EVIDENCE → AUTHORIZE SAFELY → VERIFY RECOVERY
             </div>
         </div>
+        </details>
     </main>
 
     <!-- Terms, privacy, storage and licences. The first-run screen shows this same text. Change POLICY_VERSION in app.js when it changes. -->
@@ -803,7 +776,7 @@
     <script src="app.js?v=11"></script>
     <script src="key.js?v=9"></script>
     <script src="environments.js?v=9"></script>
-    <script src="simple.js?v=11"></script>
+    <script src="simple.js?v=12"></script>
     <script src="lab-words.js?v=1"></script>
     <script src="lab.js?v=2"></script>
     <script src="lab-data.js?v=1"></script>

@@ -35,7 +35,7 @@ settings = get_settings()
 configure_logging(settings.LOG_FORMAT)
 log = logging.getLogger("rcai.api")
 
-app = FastAPI(title="RCAI Investigation API", version="3.1.1",
+app = FastAPI(title="RCAI Investigation API", version="3.1.2",
               description="Persistent, tool-using incident investigation agent. See /docs and docs/API_REFERENCE.md.")
 app.include_router(v1_router)
 from backend.api.environments import router as env_router  # noqa: E402

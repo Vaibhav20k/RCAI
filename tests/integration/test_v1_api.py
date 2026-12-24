@@ -134,6 +134,16 @@ def test_every_protected_call_can_show_the_key_box():
         assert not re.search(r"[^\w]fetch\([^\n]*authHeaders", (front / name).read_text(encoding="utf-8")), name
 
 
+def test_the_page_does_not_claim_to_be_an_ai():
+    import re
+    from pathlib import Path
+    page = (Path(__file__).parents[2] / "frontend" / "index.html").read_text(encoding="utf-8")
+    assert "built-in rules, not an AI model" in page
+    front = page.split('class="about-tech"')[0]  # what a first-time user reads without opening anything technical
+    assert not re.search(r"telemetry|remediation|hypothes[ie]s|topology|deterministic\b(?!\")", re.sub(r"<[^>]*>|<!--.*?-->", " ", front), re.I)
+    assert not re.search(r"autonomous|bayesian|\bthe AI\b|AI investigator", page, re.I)
+
+
 def test_render_config_lets_the_hosted_console_call_the_api():
     import re
     from pathlib import Path

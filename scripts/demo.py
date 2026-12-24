@@ -1,6 +1,6 @@
 import sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-# End-to-End Autonomous AI Investigator CLI Demo
+# End-to-end command line demo
 import sys
 import time
 from simulator.services.runner import InProcessCluster
@@ -18,7 +18,7 @@ from agent.verification.outcome import RemediationOutcomeVerifier
 
 def run_demo():
     print("=" * 70)
-    print("RCAI: Autonomous AI System Investigator -- End-to-End Live Demo")
+    print("RCAI: end-to-end demo on simulated services")
     print("=" * 70)
     print("[1/6] Initializing controlled microservice topology...")
     cluster = InProcessCluster()
@@ -50,7 +50,7 @@ def run_demo():
         )
     print(f"      DETECTED INCIDENT: [{inc.severity}] on {inc.service} -- {inc.symptom}")
 
-    print("\n[4/6] Launching Autonomous Active Investigation Loop...")
+    print("\n[4/6] Running the investigation...")
     agent_view = inc.to_agent_view()
     state = investigator.run_investigation(agent_view)
     for action in state.action_history:
