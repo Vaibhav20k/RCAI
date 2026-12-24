@@ -27,7 +27,8 @@ class EnvContext:
         self.cfg = env["config"]
 
     def services(self) -> set:
-        return set(self.cfg.get("services") or []) | set(self.envs.services(self.env_id))
+        needs = (self.cfg.get("monitoring") or {}).get("needs") or []
+        return set(self.cfg.get("services") or []) | set(needs) | set(self.envs.services(self.env_id))
 
     def prometheus(self):
         m = self.cfg.get("monitoring") or {}
@@ -178,11 +179,32 @@ class EnvHealthTool(_EnvTool):
 
 class EnvDependencyTool(_EnvTool):
     def __init__(self, ctx):
-        super().__init__(ctx, name="inspect_dependency_health", description="HTTP probes of declared downstream dependencies",
+        super().__init__(ctx, name="inspect_dependency_health", description="Are the programs this app needs running? (HTTP probes and Prometheus)",
                          permission_level=ToolPermission.READ_ONLY, timeout_seconds=30.0, cost_estimate=1.0)
 
-    def execute(self, **kw) -> ToolResult:
-        ev = []
+    def _from_prometheus(self, service: str) -> List[NormalizedEvidence]:
+        prom = self._ctx.prometheus()
+        if prom is None:
+            return []
+        client, needs, ev = prom.client, (self._ctx.cfg.get("monitoring") or {}).get("needs") or [], []
+        for name in needs:
+            st = client.program_state(name)
+            data = {"status": st["status"], "service": name, "source": "prometheus", "last_up": st["last_up"]}
+            if st["last_up"]:
+                data.update(site=service, site_failing=client.failure_ratio(service),
+                            site_failing_before=client.failure_ratio(service, st["last_up"]))
+            says = {"DOWN": "is not running", "DEGRADED": "runs only in part", "HEALTHY": "is running",
+                    "UNKNOWN": "is not watched by Prometheus"}[st["status"]]
+            ev.append(_ev(EvidenceSource.METRICS, EvidenceType.METRIC_SERIES, f"{name} {says}",
+                          {"dependency_service": name, "data": data}, f"prometheus(up,{name})", "PrometheusLiveCollector", 0.95))
+        for name in client.stopped_programs():
+            if name not in needs and name != service:  # nobody said the site needs it, so it is a hint and never scored
+                ev.append(_ev(EvidenceSource.METRICS, EvidenceType.METRIC_SERIES, f"{name} is not running. It may be related.",
+                              {"dependency_service": name, "clue": True}, f"prometheus(up,{name})", "PrometheusLiveCollector", 0.95))
+        return ev
+
+    def execute(self, service: Optional[str] = None, **kw) -> ToolResult:
+        ev = self._from_prometheus(service or self._ctx.cfg.get("app_name", "app"))
         for dep in self._ctx.cfg.get("dependencies") or []:
             r = self._ctx.probe(dep["url"])
             slow = (r.get("total_ms") or 0) > float(dep.get("latency_slo_ms", 2000))  # real network latency varies; judge against the declared SLO
@@ -193,7 +215,7 @@ class EnvDependencyTool(_EnvTool):
                            "data": {"status": status, "service": dep["name"], "latency_ms": r.get("total_ms")}},
                           f"http_diagnose({dep['url']})", "HttpDiagnostics", 0.9))
         if not ev:
-            return ToolResult(tool_name=self.name, status=ToolExecutionStatus.NO_EVIDENCE_FOUND, error_message="no dependencies declared")
+            return ToolResult(tool_name=self.name, status=ToolExecutionStatus.NO_EVIDENCE_FOUND, error_message="no other program is declared or known to be down")
         return ToolResult(tool_name=self.name, status=ToolExecutionStatus.SUCCESS, evidence=ev)
 
 
@@ -206,6 +228,6 @@ def build_env_registry(ctx: EnvContext) -> ToolRegistry:
         reg.register_tool(EnvQueryMetricsTool(ctx))
     if ctx.cfg.get("url"):
         reg.register_tool(EnvHealthTool(ctx))
-    if ctx.cfg.get("dependencies"):
+    if ctx.cfg.get("dependencies") or ctx.prometheus() is not None:
         reg.register_tool(EnvDependencyTool(ctx))
     return reg

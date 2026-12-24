@@ -16,7 +16,7 @@
         if (localStorage.getItem("rcai_terms")) loadFonts();
     </script>
     <link rel="stylesheet" href="style.css?v=6">
-    <link rel="stylesheet" href="simple.css?v=15">
+    <link rel="stylesheet" href="simple.css?v=16">
     <link rel="stylesheet" href="lab.css?v=1">
     <link rel="stylesheet" href="policies.css?v=2">
 </head>
@@ -142,6 +142,7 @@
                     <button id="btn-con-test" type="button" class="s-btn">Connect and test</button>
                     <div id="con-pick" hidden>
                         <label>Which of these runs this website? <select id="con-program"></select></label>
+                        <fieldset id="con-needs" hidden><legend>Which others does it need to work? If one of them stops, RCAI can name it.</legend><div id="con-needs-list"></div></fieldset>
                         <button id="btn-con-save" type="button" class="s-btn">Save</button>
                     </div>
                     <p id="con-note" role="status" hidden></p>
@@ -790,8 +791,8 @@
 
     <script src="app.js?v=11"></script>
     <script src="key.js?v=9"></script>
-    <script src="environments.js?v=10"></script>
-    <script src="simple.js?v=13"></script>
+    <script src="environments.js?v=11"></script>
+    <script src="simple.js?v=14"></script>
     <script src="lab-words.js?v=1"></script>
     <script src="lab.js?v=2"></script>
     <script src="lab-data.js?v=1"></script>

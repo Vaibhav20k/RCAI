@@ -36,6 +36,7 @@ THRESHOLDS = {
     "dependency_p95_ms_high": 120.0,
     "queue_depth_high": 1000.0,
     "p95_latency_ms_high": 150.0,
+    "site_failing_high": 0.05,
     "edge_latency_ms_high": 3000.0,  # whole-page HTTP probe over the internet, not an in-cluster call
 }
 
@@ -113,17 +114,31 @@ def assess(tool_name: str, evidence: List[NormalizedEvidence], service: str,
                                   fact_key="deploy:none-recent"))
 
     elif tool_name == "inspect_dependency_health":
-        e = evidence[0]
-        d = e.data.get("data", {}) if isinstance(e.data.get("data"), dict) else {}
-        status = str(d.get("status", "")).upper()
-        p95 = d.get("probe_latency_ms")
-        unhealthy = status in ("UNHEALTHY", "DEGRADED", "DOWN") or int(e.data.get("status_code", 200)) >= 500 \
-            or (p95 is not None and float(p95) >= THRESHOLDS["dependency_p95_ms_high"])
+        def view(e):
+            d = e.data.get("data", {}) if isinstance(e.data.get("data"), dict) else {}
+            status, p95 = str(d.get("status", "")).upper(), d.get("probe_latency_ms")
+            bad = status in ("UNHEALTHY", "DEGRADED", "DOWN") or int(e.data.get("status_code", 200)) >= 500 \
+                or (p95 is not None and float(p95) >= THRESHOLDS["dependency_p95_ms_high"])
+            return e, d, status, p95, bad
+        views = [view(e) for e in evidence if not e.data.get("clue")]
+        known = [v for v in views if v[2] != "UNKNOWN"]
+        if not known:
+            return out
+        # one stopped dependency matters more than any number of healthy ones
+        e, d, status, p95, unhealthy = max(known, key=lambda v: (v[4], v[2] == "DOWN"))
         dep_svc = d.get("service") or e.data.get("dependency_service")
-        if unhealthy:
+        if unhealthy and d.get("source") == "prometheus":
+            # like a recent release: on its own this weight cannot reach the conclusion threshold
+            out.append(Assessment(C.DEPENDENCY, SUPPORT, 0.25, e.evidence_id, f"{e.summary}, and {service} needs it", target_service=dep_svc))
+            now, before, limit = d.get("site_failing"), d.get("site_failing_before"), THRESHOLDS["site_failing_high"]
+            # being down at the same time is not enough: the failures must also have started after it stopped
+            if status == "DOWN" and now is not None and before is not None and now >= limit > before:
+                out.append(Assessment(C.DEPENDENCY, SUPPORT, 0.3, e.evidence_id, target_service=dep_svc,
+                                      rationale=f"{now:.0%} of requests to {service} fail now; before {dep_svc} stopped it was {before:.0%}"))
+        elif unhealthy:
             out.append(Assessment(C.DEPENDENCY, SUPPORT, 0.35, e.evidence_id, f"dependency status {status or e.data.get('status_code')}, p95={p95}",
                                   target_service=dep_svc))
-        else:
+        elif len(known) == len(views):  # "all healthy" only when every one of them could be checked
             out.append(Assessment(C.DEPENDENCY, CONTRADICT, 0.25, e.evidence_id, f"dependency healthy ({status})"))
 
     elif tool_name == "inspect_service_health":

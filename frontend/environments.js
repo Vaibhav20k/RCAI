@@ -37,6 +37,7 @@
             row("Application / type", `${e(c.app_name)} / ${e(c.env_type)}`), row("Address", e(c.url || "None, so RCAI cannot open the site")),
             row("Technology / platform", `${e(c.technology || "-")} / ${e(c.platform || "-")}`),
             row("Logs from", `${e(c.log_source.type)} ${e(c.log_source.url || "")}`), row("Metrics from", `${e(c.monitoring.type)} ${e(c.monitoring.url || "")}`),
+            row("Needs these programs", e((c.monitoring.needs || []).join(", ") || "None chosen")),
             row("Release history", c.change_tracking && c.change_tracking.enabled ? "On" : "Not set up"),
             row("Saved keys", e((env.secrets_configured || []).join(", ") || "None")),
             row("Website test", stat("http")), row("Log tool test", stat("log_source")), row("Metrics tool test", stat("monitoring")),
@@ -210,6 +211,12 @@
         throw new Error("That does not look like an address. Try something like http://localhost:9090");
     }
 
+    // A program does not "need" itself, so the one chosen as the website is left out of the list.
+    function hideOwn() {
+        const others = [...$("con-needs-list").querySelectorAll("input")].filter(b => !(b.closest("label").hidden = b.value === $("con-program").value));
+        $("con-needs").hidden = !others.length;
+    }
+
     const actions = {
         "btn-con-test": async () => {
             const id = envId, before = envCfg, tool = $("con-tool").value, key = $("con-key").value.trim(), typed = $("con-url").value.trim();
@@ -218,7 +225,7 @@
             $("con-pick").hidden = true;
             if (key) await post("/secrets", {name: `${tool}_token`, value: key});
             const part = tool === "loki" ? {log_source: {type: "loki", url}}
-                : {monitoring: {type: "prometheus", url, service_label: "job", status_label: "status"}};
+                : {monitoring: {type: "prometheus", url, service_label: "job", status_label: "status", needs: (before.monitoring || {}).needs || []}};
             await put(id, {...before, ...part});
             let r;
             try {
@@ -234,13 +241,19 @@
             const found = r.programs || [];
             $("con-program").innerHTML = found.map(p => `<option ${p === envCfg.app_name ? "selected" : ""}>${e(p)}</option>`).join("");
             $("con-pick").hidden = !found.length;
+            const needs = envCfg.monitoring.needs || [];
+            $("con-needs-list").innerHTML = tool === "loki" ? "" : (r.watched || []).map(p =>
+                `<label class="s-check"><input type="checkbox" value="${e(p)}" ${needs.includes(p) ? "checked" : ""}> ${e(p)}</label>`).join("");
+            hideOwn();
             banner(found.length ? `Connected. It knows ${found.length} program${found.length > 1 ? "s" : ""}. Choose yours and press Save.`
                 : tool === "loki" ? "Connected, but it holds no logs yet." : "Connected, but it has no visit counts RCAI can read (http_requests_total), so it cannot help yet.",
                 found.length ? "verified" : "warning", "con-note");
         },
         "btn-con-save": async () => {
             const names = [...$("con-program").options].map(o => o.value), mine = $("con-program").value;
-            await put(envId, {...envCfg, app_name: mine, services: [...new Set([...(envCfg.services || []), ...names])]});
+            const boxes = [...$("con-needs-list").querySelectorAll("input")];
+            const monitoring = boxes.length ? {...envCfg.monitoring, needs: boxes.filter(b => b.checked && b.value !== mine).map(b => b.value)} : envCfg.monitoring;
+            await put(envId, {...envCfg, app_name: mine, services: [...new Set([...(envCfg.services || []), ...names])], monitoring});
             await RCAI_site.reload(envId);
             $("con-pick").hidden = true;
             banner(`Saved. RCAI now reads "${mine}" when you press Find the problem.`, "verified", "con-note");
@@ -287,6 +300,7 @@
     document.addEventListener("DOMContentLoaded", () => {
         $("env-form").addEventListener("submit", (ev) => { ev.preventDefault(); createEnv(); });
         $("log-form").addEventListener("submit", (ev) => { ev.preventDefault(); searchLogs().catch(err => banner(err.message, "critical", "log-note")); });
+        $("con-program").addEventListener("change", hideOwn);
         $("con-tool").addEventListener("change", () => {
             const loki = $("con-tool").value === "loki";
             $("con-url").placeholder = `http://localhost:${loki ? 3100 : 9090}`;

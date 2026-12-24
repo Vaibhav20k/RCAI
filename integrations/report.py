@@ -76,7 +76,14 @@ def build_report(rec) -> Dict[str, Any]:
             "verification_criteria": "health probe passes and error logs in the verification window fall below 10% of the pre-remediation count",
             "executable_here": False,
         }
+    seen = [e.data for e in st.evidence_store.values() if e.data.get("dependency_service")]
+    stopped = next((x["dependency_service"] for x in seen if remediation and not d.is_unknown and x["dependency_service"] == d.root_cause_service
+                    and x.get("data", {}).get("source") == "prometheus" and x["data"]["status"] == "DOWN"), None)
+    if stopped:
+        remediation["suggested_fix"] = f"Start {stopped} again, then check the website. If it stops again, look at what it wrote last."
+        remediation["expected_impact"] = "Requests stop failing within a few minutes."
     return {
+        "stopped_program": stopped, "clues": [f"{x['dependency_service']} is not running. It may be related." for x in seen if x.get("clue")],
         "investigation_id": rec.investigation_id, "phase": rec.phase.value,
         "conclusion": None if not d else {
             "status": "UNDETERMINED" if d.is_unknown else "MOST_LIKELY_ROOT_CAUSE",

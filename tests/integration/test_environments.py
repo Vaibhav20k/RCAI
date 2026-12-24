@@ -285,14 +285,63 @@ def test_prometheus_per_environment_mock_does_not_inherit_global_token(monkeypat
 def test_prometheus_connection_test_lists_programs_and_reports_a_wrong_address(client, monkeypatch):
     env_id, _ = make_env(client, monitoring={"type": "prometheus", "url": "http://prom", "service_label": "job"})
     def prom(req):
-        assert req.url.path == "/api/v1/query" and req.url.params["query"] == "count by (job) (last_over_time(http_requests_total[1d]))"
+        assert req.url.path == "/api/v1/query" and req.url.params["query"] in ("count by (job) (last_over_time(http_requests_total[1d]))",
+                                                                                   "count by (job) (last_over_time(up[1d]))")
         return httpx.Response(200, json={"status": "success", "data": {"result": [
             {"metric": {"job": "ml-engine"}, "value": [0, "2"]}, {"metric": {"job": "gateway"}, "value": [0, "9"]}]}})
     m = get_runtime().environments
     monkeypatch.setattr(m, "transport", _transport(prom))
-    assert client.post(f"/api/v1/environments/{env_id}/test").json()["data"]["monitoring"] == {"ok": True, "programs": ["gateway", "ml-engine"]}
+    assert client.post(f"/api/v1/environments/{env_id}/test").json()["data"]["monitoring"] == {
+        "ok": True, "programs": ["gateway", "ml-engine"], "watched": ["gateway", "ml-engine"]}
     monkeypatch.setattr(m, "transport", _transport(lambda r: httpx.Response(200, text="<html>Grafana</html>")))
     assert client.post(f"/api/v1/environments/{env_id}/test").json()["data"]["monitoring"]["ok"] is False
+
+
+def _prometheus_with_a_stopped_program(up, failing_now, failing_before, watched=True):
+    """Fake Prometheus: ml-engine is up or down, and the gateway's failure share is known now and at the moment ml-engine stopped."""
+    stopped_at = time.time() - 300
+    def h(req):
+        q, at = req.url.params["query"], req.url.params.get("time")
+        num = lambda v: [] if v is None else [{"metric": {}, "value": [0, str(v)]}]  # noqa: E731
+        if q.startswith("max by (job) (up) == 0"):
+            rows = [{"metric": {"job": "ml-engine"}, "value": [0, "0"]}] if watched and not up else []
+        elif q.startswith("avg(up"):
+            rows = num(up if watched else None)
+        elif q.startswith("max(max_over_time(timestamp("):
+            rows = num(stopped_at)
+        elif "vector(0)" in q:
+            rows = num(failing_before if at and abs(float(at) - stopped_at) < 1 else failing_now)
+        else:
+            rows = num(failing_now) if "/" in q and "5.." in q and "gateway" in q else []
+        return httpx.Response(200, json={"status": "success", "data": {"result": rows}})
+    return _transport(h)
+
+
+@pytest.mark.parametrize("case, up, now, before, needs, watched, named", [
+    ("failures began after it stopped", 0, 0.5, 0.0, ["ml-engine"], True, True),
+    ("the site is not failing", 0, 0.0, 0.0, ["ml-engine"], True, False),
+    ("failures began before it stopped", 0, 0.5, 0.4, ["ml-engine"], True, False),
+    ("no traffic before it stopped", 0, 0.5, "NaN", ["ml-engine"], True, False),
+    ("nobody said the site needs it", 0, 0.5, 0.0, [], True, False),
+    ("Prometheus does not watch it", 0, 0.5, 0.0, ["ml-engine"], False, False),
+    ("it is running", 1, 0.5, 0.0, ["ml-engine"], True, False),
+])
+def test_a_stopped_program_is_named_only_with_all_three_proofs(client, monkeypatch, case, up, now, before, needs, watched, named):
+    monkeypatch.setattr(get_runtime().environments, "transport", _prometheus_with_a_stopped_program(up, now, before, watched))
+    env_id, _ = make_env(client, app_name="gateway", services=["gateway", "ml-engine"],
+                         monitoring={"type": "prometheus", "url": "http://prom", "service_label": "job", "needs": needs})
+    inv = client.post(f"/api/v1/environments/{env_id}/investigations", json={"symptom": "payments fail for many users"}).json()["data"]["investigation_id"]
+    for _ in range(100):
+        d = client.get(f"/api/v1/investigations/{inv}").json()["data"]
+        if d["is_terminal"] or d["awaiting_approval"]:
+            break
+        time.sleep(0.05)
+    r = client.get(f"/api/v1/investigations/{inv}/report").json()["data"]
+    assert (r["conclusion"]["status"] == "MOST_LIKELY_ROOT_CAUSE") is named, (case, r["hypotheses"], r["inferences"])
+    assert r["stopped_program"] == ("ml-engine" if named else None)
+    assert bool(r["clues"]) is (needs == []), case
+    if named:
+        assert r["recommended_remediation"]["suggested_fix"].startswith("Start ml-engine again")
 
 
 def test_loki_uses_the_label_the_log_shipper_really_set():

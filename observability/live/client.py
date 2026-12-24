@@ -1,4 +1,5 @@
 # Live Prometheus HTTP Telemetry Client
+import json
 import os
 import time
 from functools import cached_property
@@ -59,8 +60,35 @@ class PrometheusLiveClient:
         res = self.query_instant(f"count by ({self.service_label}) (last_over_time(http_requests_total[1d]))")
         if res.get("status") != "success":
             return {"ok": False, "error": str(res.get("error", "not a Prometheus answer"))[:300]}
+        return {"ok": True, "programs": self._names(res),
+                "watched": self._names(self.query_instant(f"count by ({self.service_label}) (last_over_time(up[1d]))"))}
+
+    def _names(self, res: Dict[str, Any]) -> List[str]:
         names = {r.get("metric", {}).get(self.service_label) for r in res.get("data", {}).get("result", [])}
-        return {"ok": True, "programs": sorted(n for n in names if n)}
+        return sorted(n for n in names if n)
+
+    def _number(self, query: str, time_ts: Optional[float] = None) -> Optional[float]:
+        rows = self.query_instant(query, time_ts).get("data", {}).get("result", [])
+        value = float(rows[0]["value"][1]) if rows else None
+        return value if value == value else None  # NaN means no traffic, so nothing is known
+
+    def stopped_programs(self) -> List[str]:
+        return self._names(self.query_instant(f"max by ({self.service_label}) (up) == 0"))
+
+    def program_state(self, program: str) -> Dict[str, Any]:
+        """UNKNOWN when Prometheus does not watch it: no data is never proof that a program stopped."""
+        sel = f"up{{{self.service_label}={json.dumps(program)}}}"
+        share = self._number(f"avg({sel})")
+        state = "UNKNOWN" if share is None else "HEALTHY" if share == 1 else "DEGRADED" if share > 0 else "DOWN"
+        # shortcut: looks back 6 h; a program down for longer gets no start time and so cannot be blamed for new failures
+        last_up = self._number(f"max(max_over_time(timestamp({sel} == 1)[6h:15s]))") if state == "DOWN" else None
+        return {"status": state, "last_up": last_up}
+
+    def failure_ratio(self, service: str, time_ts: Optional[float] = None) -> Optional[float]:
+        """Share of requests answered 5xx in the 5 minutes before time_ts; None without traffic."""
+        sel = f"{self.service_label}={json.dumps(service)}"
+        return self._number(f'(sum(rate(http_requests_total{{{sel},{self.status_label}=~"5.."}}[5m])) or vector(0)) '
+                            f"/ sum(rate(http_requests_total{{{sel}}}[5m]))", time_ts)
 
     def query_instant(self, query: str, time_ts: Optional[float] = None) -> Dict[str, Any]:
         params: Dict[str, Any] = {"query": query}

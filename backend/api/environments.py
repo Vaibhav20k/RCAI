@@ -45,6 +45,7 @@ class Monitoring(BaseModel):
     url: HttpUrl = None
     service_label: str = "service"
     status_label: str = "status"
+    needs: List[str] = Field(default_factory=list, max_length=50)  # programs in the same Prometheus this website cannot work without
 
 
 class Dependency(BaseModel):
