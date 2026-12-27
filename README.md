@@ -39,7 +39,7 @@ Is something broken? Click **Something looks wrong?** and RCAI looks for the rea
 ## Your privacy
 
 In the desktop app, your websites, logs and results stay on your computer. RCAI has no accounts, ads or tracking.
-It contacts the websites you check, Google Fonts, and any tools you connect. The full policy is in the app, under
+It contacts the websites you check, Google Fonts, GitHub (to see if there is a newer version), and any tools you connect. The full policy is in the app, under
 **Terms and privacy**.
 
 ## Good to know

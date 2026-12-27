@@ -31,7 +31,7 @@ function showPage() {
 }
 
 // ---- first run: nobody gets past this screen without agreeing; a new POLICY_VERSION asks again ----
-const POLICY_VERSION = "2026-12-24";
+const POLICY_VERSION = "2026-12-27";
 
 function agreement() {
     try { const a = JSON.parse(localStorage.getItem("rcai_terms")); return a && a.version === POLICY_VERSION ? a : null; } catch { return null; }
@@ -66,9 +66,27 @@ function askAgreement() {
         agreed();
         if (location.hash.startsWith("#policies")) location.hash = "#check";  // the text was just read, go to the app
         if (!hadFonts) loadFonts();
+        checkForUpdate();
     });
 }
 askAgreement();
+
+// ---- the downloaded app only (window.pywebview is its window): say when GitHub has a newer version. It never installs anything. ----
+async function checkForUpdate() {
+    if (!window.pywebview || !agreement()) return;
+    const $ = (id) => document.getElementById(id);
+    try {
+        const [mine, release] = await Promise.all([`${API_BASE}/health`, "https://api.github.com/repos/Vaibhav20k/RCAI/releases/latest"]
+            .map(url => fetch(url).then(r => r.json())));
+        const newest = release.tag_name.replace(/^v/, "");
+        const file = release.assets.find(a => a.name.endsWith(navigator.userAgent.includes("Mac") ? ".dmg" : ".exe"));
+        if (!file || newest.localeCompare(mine.version, "en", {numeric: true}) <= 0) return;
+        $("update-text").textContent = `RCAI ${newest} is available. You have ${mine.version}. Download it, close RCAI, then replace the old app with the new one. Your data stays.`;
+        $("update-get").href = file.browser_download_url;
+        $("update-bar").hidden = false;
+    } catch { /* offline, or GitHub did not answer: RCAI asks again next time it opens */ }
+}
+window.addEventListener("pywebviewready", checkForUpdate);
 
 const THEMES = {terminal: "Black", dark: "Dark", light: "Light"};
 
@@ -85,6 +103,7 @@ document.addEventListener("DOMContentLoaded", () => {
         setTheme(names[(names.indexOf(document.documentElement.dataset.theme) + 1) % names.length]);
         localStorage.setItem("rcai_theme", document.documentElement.dataset.theme);
     });
+    document.getElementById("update-later").addEventListener("click", () => { document.getElementById("update-bar").hidden = true; });
     window.addEventListener("hashchange", showPage);
     showPage();
     fetch(`${API_BASE}/health`).then(r => r.json()).then(h => { document.getElementById("app-version").textContent = h.version; }).catch(() => {});

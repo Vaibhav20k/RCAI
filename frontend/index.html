@@ -16,7 +16,7 @@
         if (localStorage.getItem("rcai_terms")) loadFonts();
     </script>
     <link rel="stylesheet" href="style.css?v=6">
-    <link rel="stylesheet" href="simple.css?v=16">
+    <link rel="stylesheet" href="simple.css?v=17">
     <link rel="stylesheet" href="lab.css?v=1">
     <link rel="stylesheet" href="policies.css?v=2">
 </head>
@@ -40,6 +40,12 @@
         <a class="nav-item" href="#lab" data-tab="tab-lab">Practice lab</a>
         <a class="nav-item" href="#about" data-tab="tab-about">About RCAI</a>
     </nav>
+
+    <div id="update-bar" hidden>
+        <span id="update-text" role="status"></span>
+        <a id="update-get" class="s-btn main" target="_blank" rel="noopener">Download</a>
+        <button id="update-later" type="button" class="s-btn">Later</button>
+    </div>
 
     <form id="key-bar" novalidate hidden>
         <label for="key-input" id="key-text" role="status"></label>
@@ -689,7 +695,7 @@
     <main id="tab-policies" class="tab-panel">
     <article id="policy-text">
         <h2>Terms and privacy</h2>
-        <p class="quiet">Version of 24 December 2026. <span id="policy-agreed"></span></p>
+        <p class="quiet">Version of 27 December 2026. <span id="policy-agreed"></span></p>
         <nav aria-label="On this page"><a href="#policies/terms">Terms of use</a> <a href="#policies/privacy">Privacy</a> <a href="#policies/cookies">Cookies and storage</a> <a href="#policies/licences">Licences</a></nav>
 
         <section id="terms">
@@ -733,6 +739,7 @@
             <ul>
                 <li><strong>Website checks:</strong> RCAI contacts the websites you add. They see your internet address, like when you visit them. After you add a public website, RCAI checks it every 5 minutes while it is open. You can change this or turn it off in the website's Settings.</li>
                 <li><strong>Fonts:</strong> after you agree, RCAI loads its letter styles from Google Fonts, so Google sees your internet address. See the <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google privacy policy</a>.</li>
+                <li><strong>Update check:</strong> each time you open the downloaded app, it asks GitHub for the newest version number, so GitHub sees your internet address. Nothing about you or your websites is sent. RCAI never installs an update by itself. See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">GitHub privacy statement</a>.</li>
                 <li><strong>Tools you connect:</strong> RCAI contacts log, metric or alert services only when you set them up.</li>
                 <li><strong>The app window:</strong> it uses the browser part built into your system, from Microsoft on Windows and Apple on Mac. Their own privacy rules apply to it.</li>
                 <li><strong>AI models:</strong> off by default. If you set up a hosted AI model, the problem description and evidence are sent to that provider.</li>
@@ -790,7 +797,7 @@
         <div class="s-row"><button id="gate-yes" type="button" class="s-btn main">Agree and continue</button><button id="gate-no" type="button" class="s-btn">I do not agree</button></div>
     </dialog>
 
-    <script src="app.js?v=11"></script>
+    <script src="app.js?v=12"></script>
     <script src="key.js?v=9"></script>
     <script src="environments.js?v=11"></script>
     <script src="simple.js?v=14"></script>
