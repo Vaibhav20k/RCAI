@@ -22,6 +22,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - name: Check the tag is the version in the app, or it would tell people to update forever
+        run: grep -qF "version=\"${GITHUB_REF_NAME#v}\"" backend/api/app.py
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
