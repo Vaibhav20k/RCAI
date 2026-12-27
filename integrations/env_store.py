@@ -219,13 +219,17 @@ class EnvironmentStore:
 
     def services(self, env_id: str) -> List[str]:
         with self.s._lock:
-            return [r[0] for r in self.s._conn.execute("SELECT DISTINCT service FROM env_logs WHERE environment_id=?", (env_id,))]
+            # jumps from one name to the next in ix_envlogs_svc; DISTINCT reads every log, on every investigation step
+            return [r[0] for r in self.s._conn.execute(
+                "WITH RECURSIVE s(name) AS (SELECT MIN(service) FROM env_logs WHERE environment_id=:e UNION ALL "
+                "SELECT (SELECT MIN(service) FROM env_logs WHERE environment_id=:e AND service > s.name) FROM s WHERE s.name IS NOT NULL) "
+                "SELECT name FROM s WHERE name IS NOT NULL", {"e": env_id})]
 
     def log_stats(self, env_id: str, since: float) -> List[Dict[str, Any]]:
         with self.s._lock:
             rows = self.s._conn.execute(
                 "SELECT service, COUNT(*), SUM(severity IN ('ERROR','CRITICAL','FATAL')) FROM env_logs "
-                "WHERE environment_id=? AND ts>=? GROUP BY service", (env_id, since)).fetchall()
+                "WHERE environment_id=? AND ts>=? GROUP BY +service", (env_id, since)).fetchall()  # the + makes SQLite use the time index
         return [{"service": r[0], "total": r[1], "errors": r[2] or 0} for r in rows]
 
     # ---------------- changes (deploys, config, migrations, dependency updates) ----------------
